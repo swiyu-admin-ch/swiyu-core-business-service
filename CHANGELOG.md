@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.18.3
+
+### Changed
+
+- Upgrade the jEAP Spring Boot parent from 41.42.0 to 41.44.0
+- Remove the Spring Boot 4.1.3, Spring Framework 7.0.11, Spring Security 7.1.3 and Spring Kafka 4.1.3
+  overrides: the parent now manages Spring Boot 4.2.0, Spring Framework 7.1.0, Spring Security 7.2.0 and
+  Spring Kafka 4.2.0
+- Override commons-codec to 1.23.0 to fix SNYK-JAVA-COMMONSCODEC-22391319 (high) in commons-codec 1.22.1
+- Add jackson-datatype-jsr310 to swiyu-core-business-service-app: Spring Boot 4.2 defaults to Jackson 3 and
+  no longer provides the Jackson 2 datatype modules used by the OpenAPI-generated client code
+- Keep the postgresql 42.7.15 override: the parent still manages 42.7.14
+- Re-scan the dependency trees and the container image with Snyk after the upgrade: no open high or critical
+  findings. The unfixed jaxb-core XXE finding SNYK-JAVA-ORGGLASSFISHJAXB-20883142 stays ignored until
+  2027-01-16
+
 ## 4.18.2
 
 ### Changed

@@ -1,16 +1,15 @@
-package ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay;
+package ch.admin.bj.swiyu.core.business.common.saferpay.client;
 
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayAmount;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayBrand;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayLiability;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayPaymentMeans;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayTransaction;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.model.SaferpayTransactionReference;
+import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayAmount;
+import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayBrand;
+import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayLiability;
+import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayPaymentMeans;
+import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayTransaction;
+
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.*;
 import java.time.Duration;
 import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 /**
  * Stand-in for Saferpay, active with {@code saferpay.mock=true}. Even the Saferpay TEST environment is
@@ -18,8 +17,6 @@ import org.springframework.stereotype.Component;
  * machine and the build pipeline do not have. The mock allows to start the application and to use the
  * payment endpoint there anyway. Stages with certificate and network access run with the mock disabled.
  */
-@Component
-@ConditionalOnProperty(name = "saferpay.mock", havingValue = "true")
 @Slf4j
 public class MockSaferpayClient implements SaferpayClient {
 
@@ -50,11 +47,10 @@ public class MockSaferpayClient implements SaferpayClient {
             TRANSACTION_TYPE,
             new SaferpayAmount(50_000, CURRENCY),
             CURRENCY,
-            Instant.now().toString(),
+            Instant.now(),
             command.token(),
             MOCK_ACQUIRER,
-            new SaferpayPaymentMeans(new SaferpayBrand("VISA")),
-            new SaferpayTransactionReference("mock-txn-ref-" + command.token())
+            new SaferpayPaymentMeans(new SaferpayBrand("VISA"), "Max Mustermann")
         );
         var liability = new SaferpayLiability(true);
         return new SaferpayAssertResult(transaction, liability);
@@ -64,41 +60,17 @@ public class MockSaferpayClient implements SaferpayClient {
     public SaferpayCaptureResult captureTransaction(SaferpayCaptureCommand command) {
         log.debug(
             "Mocking invocation of Saferpay Transaction/Capture for transactionReference {}",
-            command.transactionReference().transactionId()
+            command.transactionId()
         );
-        var transaction = new SaferpayTransaction(
-            command.transactionReference().transactionId(),
-            "CAPTURED",
-            TRANSACTION_TYPE,
-            new SaferpayAmount(50_000, CURRENCY),
-            CURRENCY,
-            Instant.now().toString(),
-            "mock-order",
-            MOCK_ACQUIRER,
-            new SaferpayPaymentMeans(new SaferpayBrand("VISA")),
-            new SaferpayTransactionReference(command.transactionReference().transactionId())
-        );
-        return new SaferpayCaptureResult(transaction);
+        return new SaferpayCaptureResult(command.transactionId(), "CAPTURED", Instant.now());
     }
 
     @Override
     public SaferpayCancelResult cancelTransaction(SaferpayCancelCommand command) {
         log.debug(
             "Mocking invocation of Saferpay Transaction/Cancel for transactionReference {}",
-            command.transactionReference().transactionId()
+            command.transactionId()
         );
-        var transaction = new SaferpayTransaction(
-            command.transactionReference().transactionId(),
-            "CANCELLED",
-            TRANSACTION_TYPE,
-            new SaferpayAmount(50_000, CURRENCY),
-            CURRENCY,
-            Instant.now().toString(),
-            "mock-order",
-            MOCK_ACQUIRER,
-            new SaferpayPaymentMeans(new SaferpayBrand("VISA")),
-            new SaferpayTransactionReference(command.transactionReference().transactionId())
-        );
-        return new SaferpayCancelResult(transaction);
+        return new SaferpayCancelResult(command.transactionId(), Instant.now(), "mock-order");
     }
 }

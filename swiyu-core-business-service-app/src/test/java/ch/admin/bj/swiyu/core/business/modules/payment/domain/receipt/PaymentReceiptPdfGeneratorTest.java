@@ -4,13 +4,17 @@ import static ch.admin.bj.swiyu.core.business.test.PdfTestUtil.extractText;
 import static ch.admin.bj.swiyu.core.business.test.PdfTestUtil.writeAndOpenPdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
+import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentConfig;
+import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.thymeleaf.TemplateEngine;
@@ -18,10 +22,14 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 class PaymentReceiptPdfGeneratorTest {
 
-    private final PaymentReceiptPdfGenerator generator = new PaymentReceiptPdfGenerator(
-        PaymentConfig.createReceiptTemplateEngine(),
-        PaymentConfig.createReceiptMessageSource()
-    );
+    private PaymentConfig config;
+    private PaymentReceiptPdfGenerator generator;
+
+    @BeforeEach
+    void setUp() {
+        config = new PaymentConfig(mock(FunctionalityProperties.class), mock(PaymentProperties.class));
+        generator = new PaymentReceiptPdfGenerator(config.receiptTemplateEngine(), config.receiptMessageSource());
+    }
 
     @Test
     void generatePdf_german_containsTranslatedReceiptText() throws Exception {
@@ -84,10 +92,7 @@ class PaymentReceiptPdfGeneratorTest {
         resolver.setSuffix(".html");
         var failingEngine = new TemplateEngine();
         failingEngine.setTemplateResolver(resolver);
-        var failingGenerator = new PaymentReceiptPdfGenerator(
-            failingEngine,
-            PaymentConfig.createReceiptMessageSource()
-        );
+        var failingGenerator = new PaymentReceiptPdfGenerator(failingEngine, config.receiptMessageSource());
         var data = createSampleData(Locale.ENGLISH);
 
         // When / Then

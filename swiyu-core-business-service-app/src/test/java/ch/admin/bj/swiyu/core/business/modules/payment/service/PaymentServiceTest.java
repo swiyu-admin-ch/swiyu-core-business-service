@@ -19,6 +19,10 @@ import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClientProperties;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializePaymentCommand;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
@@ -29,9 +33,6 @@ import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentReturnUrlValidator;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayClient;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayInitializePaymentCommand;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentInitializationFailedException;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentRetryNotAllowedException;
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentChangeNotificationReceivedEvent;
@@ -82,10 +83,11 @@ class PaymentServiceTest {
         auditPublisher = mock(AuditPublisher.class);
         var paymentProperties = new PaymentProperties(
             List.of("https://portal.example.local"),
-            new PaymentProperties.SaferpayProperties(
+            new SaferpayClientProperties(
                 "terminal-1",
                 "customer-1",
                 URI.create("https://test.saferpay.com/api"),
+                URI.create("https://cbs.example/api/v1/saferpay/notify"),
                 null,
                 null
             ),
@@ -341,18 +343,6 @@ class PaymentServiceTest {
         assertThat(response.paymentId()).isEqualTo(created.getId());
         assertThat(response.businessPartnerId()).isEqualTo(BUSINESS_PARTNER_ID);
         assertThat(response.redirectUrl()).hasToString("https://saferpay.example/redirect/new");
-    }
-
-    @Test
-    void retryPayment_cancelledPayment_proceeds() {
-        var previous = storedPayment("P-00000002");
-        previous.markAsCancelled();
-        givenPreviousPayment(previous);
-        givenSaferpayInitializeSucceeds();
-
-        paymentService.retryPayment(previous.getId(), BUSINESS_PARTNER_ID);
-
-        verify(paymentRepository).saveAndFlush(any());
     }
 
     @Test

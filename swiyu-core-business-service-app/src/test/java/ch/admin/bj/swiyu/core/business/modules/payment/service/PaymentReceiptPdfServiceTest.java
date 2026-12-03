@@ -123,25 +123,6 @@ class PaymentReceiptPdfServiceTest {
     }
 
     @Test
-    void generateReceipt_forCancelledPayment_throwsIllegalStateException() {
-        // Given
-        var paymentId = UUID.randomUUID();
-        var businessPartnerId = UUID.randomUUID();
-
-        Payment payment = createPayment(paymentId, businessPartnerId, PaymentStatus.CANCELLED);
-
-        when(paymentRepository.findByIdAndBusinessPartnerId(paymentId, businessPartnerId)).thenReturn(
-            Optional.of(payment)
-        );
-
-        // When / Then
-        var byteArrayOutputStream = new ByteArrayOutputStream();
-        assertThatThrownBy(() -> service.writeReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("SUCCEEDED");
-    }
-
-    @Test
     void generateReceipt_paymentNotFound_throwsResourceNotFoundException() {
         // Given
         var paymentId = UUID.randomUUID();

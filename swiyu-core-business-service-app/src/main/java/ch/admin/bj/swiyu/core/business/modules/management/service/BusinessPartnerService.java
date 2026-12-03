@@ -40,7 +40,10 @@ import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnbo
 import jakarta.annotation.Nullable;
 import jakarta.validation.Valid;
 import java.time.Instant;
-import java.util.*;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -97,6 +100,59 @@ public class BusinessPartnerService {
         if (!businessPartner.isHardDeleteAllowed()) {
             throw new HardDeleteNotAllowedException(businessPartner.getId());
         }
+    }
+
+    private static @Nullable BusinessPartnerIdentitySnapshot toIdentitySnapshot(BusinessEntity partner) {
+        var identity = partner.getBusinessPartnerIdentity();
+        if (identity == null) {
+            return null;
+        }
+        return new BusinessPartnerIdentitySnapshot(
+            identity.getStatus() == BusinessPartnerIdentityStatus.ACTIVE,
+            identity.getValidUntil()
+        );
+    }
+
+    /**
+     * Maps an {@link IdentityVerificationProgressDto} to the legacy
+     * {@link BusinessPartnerTrustStatusDto} that the portal still depends on
+     * for its action-button visibility checks (until EID-6624 removes it).
+     *
+     * <pre>
+     * VERIFICATION_NOT_STARTED         → NOT_VERIFIED
+     * VERIFICATION_STARTED             → VERIFICATION_STARTED
+     * VERIFICATION_IN_PROGRESS         → VERIFICATION_IN_PROGRESS
+     * VERIFICATION_INFORMATION_REQUESTED → INFORMATION_REQUESTED
+     * VERIFICATION_REJECTED            → NOT_VERIFIED
+     * VERIFICATION_SUCCEEDED           → VERIFIED
+     * RE_VERIFICATION_REQUIRED         → VERIFIED
+     * RE_VERIFICATION_STARTED          → RE_VERIFICATION_STARTED
+     * RE_VERIFICATION_IN_PROGRESS      → RE_VERIFICATION_IN_PROGRESS
+     * RE_VERIFICATION_REJECTED         → VERIFIED if the BPI is still ACTIVE (rejected voluntary profile change),
+     *                                    NOT_VERIFIED otherwise (e.g. rejected mandatory profile change)
+     * RE_VERIFICATION_SUCCEEDED        → VERIFIED
+     * </pre>
+     */
+    static BusinessPartnerTrustStatusDto toLegacyTrustStatus(
+        IdentityVerificationProgressDto progress,
+        BusinessPartnerIdentity bpi
+    ) {
+        return switch (progress.status()) {
+            case VERIFICATION_NOT_STARTED -> BusinessPartnerTrustStatusDto.NOT_VERIFIED;
+            case VERIFICATION_STARTED -> BusinessPartnerTrustStatusDto.VERIFICATION_STARTED;
+            case VERIFICATION_IN_PROGRESS -> BusinessPartnerTrustStatusDto.VERIFICATION_IN_PROGRESS;
+            case VERIFICATION_INFORMATION_REQUESTED_REQUIRED -> BusinessPartnerTrustStatusDto.INFORMATION_REQUESTED;
+            case VERIFICATION_INFORMATION_REQUESTED_STARTED -> BusinessPartnerTrustStatusDto.VERIFICATION_IN_PROGRESS;
+            case VERIFICATION_REJECTED -> BusinessPartnerTrustStatusDto.NOT_VERIFIED;
+            case VERIFICATION_SUCCEEDED -> BusinessPartnerTrustStatusDto.VERIFIED;
+            case RE_VERIFICATION_REQUIRED -> BusinessPartnerTrustStatusDto.VERIFIED;
+            case RE_VERIFICATION_STARTED -> BusinessPartnerTrustStatusDto.RE_VERIFICATION_STARTED;
+            case RE_VERIFICATION_IN_PROGRESS -> BusinessPartnerTrustStatusDto.RE_VERIFICATION_IN_PROGRESS;
+            case RE_VERIFICATION_REJECTED -> bpi != null && bpi.getStatus() == BusinessPartnerIdentityStatus.ACTIVE
+                ? BusinessPartnerTrustStatusDto.VERIFIED
+                : BusinessPartnerTrustStatusDto.NOT_VERIFIED;
+            case RE_VERIFICATION_SUCCEEDED -> BusinessPartnerTrustStatusDto.VERIFIED;
+        };
     }
 
     @Transactional
@@ -283,17 +339,6 @@ public class BusinessPartnerService {
         );
     }
 
-    private static @Nullable BusinessPartnerIdentitySnapshot toIdentitySnapshot(BusinessEntity partner) {
-        var identity = partner.getBusinessPartnerIdentity();
-        if (identity == null) {
-            return null;
-        }
-        return new BusinessPartnerIdentitySnapshot(
-            identity.getStatus() == BusinessPartnerIdentityStatus.ACTIVE,
-            identity.getValidUntil()
-        );
-    }
-
     private @NonNull IdentityVerificationProgressDto computeProgressStateWhenHasBpi(
         BusinessPartnerIdentity bpi,
         TrustOnboardingSubmission lastClosedSubmissionSucceeded
@@ -334,48 +379,6 @@ public class BusinessPartnerService {
             validUntil != null &&
             validUntil.isBefore(Instant.now().plus(TrustBusinessPartnerExpiryReminderTiming.RE_VERIFICATION_WINDOW))
         );
-    }
-
-    /**
-     * Maps an {@link IdentityVerificationProgressDto} to the legacy
-     * {@link BusinessPartnerTrustStatusDto} that the portal still depends on
-     * for its action-button visibility checks (until EID-6624 removes it).
-     *
-     * <pre>
-     * VERIFICATION_NOT_STARTED         → NOT_VERIFIED
-     * VERIFICATION_STARTED             → VERIFICATION_STARTED
-     * VERIFICATION_IN_PROGRESS         → VERIFICATION_IN_PROGRESS
-     * VERIFICATION_INFORMATION_REQUESTED → INFORMATION_REQUESTED
-     * VERIFICATION_REJECTED            → NOT_VERIFIED
-     * VERIFICATION_SUCCEEDED           → VERIFIED
-     * RE_VERIFICATION_REQUIRED         → VERIFIED
-     * RE_VERIFICATION_STARTED          → RE_VERIFICATION_STARTED
-     * RE_VERIFICATION_IN_PROGRESS      → RE_VERIFICATION_IN_PROGRESS
-     * RE_VERIFICATION_REJECTED         → VERIFIED if the BPI is still ACTIVE (rejected voluntary profile change),
-     *                                    NOT_VERIFIED otherwise (e.g. rejected mandatory profile change)
-     * RE_VERIFICATION_SUCCEEDED        → VERIFIED
-     * </pre>
-     */
-    static BusinessPartnerTrustStatusDto toLegacyTrustStatus(
-        IdentityVerificationProgressDto progress,
-        BusinessPartnerIdentity bpi
-    ) {
-        return switch (progress.status()) {
-            case VERIFICATION_NOT_STARTED -> BusinessPartnerTrustStatusDto.NOT_VERIFIED;
-            case VERIFICATION_STARTED -> BusinessPartnerTrustStatusDto.VERIFICATION_STARTED;
-            case VERIFICATION_IN_PROGRESS -> BusinessPartnerTrustStatusDto.VERIFICATION_IN_PROGRESS;
-            case VERIFICATION_INFORMATION_REQUESTED_REQUIRED -> BusinessPartnerTrustStatusDto.INFORMATION_REQUESTED;
-            case VERIFICATION_INFORMATION_REQUESTED_STARTED -> BusinessPartnerTrustStatusDto.VERIFICATION_IN_PROGRESS;
-            case VERIFICATION_REJECTED -> BusinessPartnerTrustStatusDto.NOT_VERIFIED;
-            case VERIFICATION_SUCCEEDED -> BusinessPartnerTrustStatusDto.VERIFIED;
-            case RE_VERIFICATION_REQUIRED -> BusinessPartnerTrustStatusDto.VERIFIED;
-            case RE_VERIFICATION_STARTED -> BusinessPartnerTrustStatusDto.RE_VERIFICATION_STARTED;
-            case RE_VERIFICATION_IN_PROGRESS -> BusinessPartnerTrustStatusDto.RE_VERIFICATION_IN_PROGRESS;
-            case RE_VERIFICATION_REJECTED -> bpi != null && bpi.getStatus() == BusinessPartnerIdentityStatus.ACTIVE
-                ? BusinessPartnerTrustStatusDto.VERIFIED
-                : BusinessPartnerTrustStatusDto.NOT_VERIFIED;
-            case RE_VERIFICATION_SUCCEEDED -> BusinessPartnerTrustStatusDto.VERIFIED;
-        };
     }
 
     /**
@@ -534,7 +537,10 @@ public class BusinessPartnerService {
         try {
             pamsClient.deleteBusinessPartner(businessPartnerId.toString());
         } catch (ExternalSystemException e) {
-            if (!HttpStatus.NOT_FOUND.isSameCodeAs(e.getHttpStatusCode())) {
+            if (
+                !HttpStatus.NOT_FOUND.isSameCodeAs(e.getHttpStatusCode()) &&
+                !HttpStatus.UNAUTHORIZED.isSameCodeAs(e.getHttpStatusCode())
+            ) {
                 throw e;
             }
             log.info("Business partner '{}' is unknown to PAMS, treating as deleted", businessPartnerId);

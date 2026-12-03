@@ -14,11 +14,9 @@ import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsHealth
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsHealthResponseDataDto;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsHealthResponseDto;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
-import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -29,7 +27,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 @ActiveProfiles("test")
@@ -57,14 +54,6 @@ class HealthIT {
         );
         when(pamsHealthApiClient.getHealth()).thenReturn(pamsHealthResponse);
         when(scanApi.scanGet(any())).thenReturn(List.of(new ScanResult()));
-
-        var uriSpec = Mockito.mock(RestClient.RequestHeadersUriSpec.class);
-        var headerSpec = Mockito.mock(RestClient.RequestHeadersSpec.class);
-        var responseSpec = Mockito.mock(RestClient.ResponseSpec.class);
-
-        when(uriSpec.uri(Mockito.any(URI.class))).thenReturn(headerSpec);
-        when(headerSpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.onStatus(Mockito.any())).thenReturn(responseSpec);
     }
 
     @Test

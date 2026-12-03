@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClientProperties;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentInitializationFailedException;
 import java.net.MalformedURLException;
@@ -18,7 +19,14 @@ class PaymentReturnUrlValidatorTest {
     private final PaymentReturnUrlValidator validator = new PaymentReturnUrlValidator(
         new PaymentProperties(
             List.of("https://portal.example.local", "https://portal.example.local:8443"),
-            new PaymentProperties.SaferpayProperties("t", "c", URI.create("https://test.saferpay.com/api"), null, null),
+            new SaferpayClientProperties(
+                "t",
+                "c",
+                URI.create("https://test.saferpay.com/api"),
+                URI.create("https://cbs.example/api/v1/saferpay/notify"),
+                null,
+                null
+            ),
             List.of(new PaymentProperties.Product("BASE_REGISTRATION", "Base", 15_000))
         )
     );
@@ -59,10 +67,11 @@ class PaymentReturnUrlValidatorTest {
         var validatorWithNoOrigins = new PaymentReturnUrlValidator(
             new PaymentProperties(
                 List.of(),
-                new PaymentProperties.SaferpayProperties(
+                new SaferpayClientProperties(
                     "t",
                     "c",
                     URI.create("https://test.saferpay.com/api"),
+                    URI.create("https://cbs.example/api/v1/saferpay/notify"),
                     null,
                     null
                 ),

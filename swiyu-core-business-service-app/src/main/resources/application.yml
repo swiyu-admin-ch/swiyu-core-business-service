@@ -107,6 +107,12 @@ payment:
     # Empty default on purpose (never a real url): PROD must not silently point at the Saferpay TEST
     # environment. The value is required as soon as the payment feature is enabled.
     base-url: ${PAYMENT_SAFERPAY_BASE_URL:}
+    # Public url Saferpay calls (GET) when the payment page is done, e.g.
+    # https://cbs-d.example/api/v1/saferpay/notify. The payment's reference id is appended as query
+    # parameter, because Saferpay sends no data with the callback. Must be reachable from the internet
+    # via the API gateway. Required as soon as the payment feature is enabled: the endpoint cannot
+    # derive the payment from a static url configured in the Saferpay Backoffice.
+    notify-url: ${PAYMENT_SAFERPAY_NOTIFY_URL:}
     # Payment Page configuration (branding) as shown in the Saferpay Backoffice, e.g. cbs-payment-test /
     # cbs-payment-prod. Optional: when empty, Saferpay uses the configuration marked as default.
     config-set: ${PAYMENT_SAFERPAY_CONFIG_SET:}

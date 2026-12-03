@@ -1,9 +1,10 @@
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>ch.admin.bj.swiyu</groupId>
         <artifactId>swiyu-core-business-service</artifactId>
-        <version>4.18.4-SNAPSHOT</version>
+        <version>4.18.7-SNAPSHOT</version>
     </parent>
     <artifactId>swiyu-core-business-service-app</artifactId>
     <packaging>jar</packaging>
@@ -23,7 +24,7 @@
         <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
         <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
-        <openapi-generator-maven-plugin.version>7.27.0</openapi-generator-maven-plugin.version>
+        <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>
         <didresolver.version>2.10.1</didresolver.version>
         <openfeign.querydsl.version>7.7</openfeign.querydsl.version>
     </properties>
@@ -469,8 +470,10 @@
                         <inputSpecRootDirectory>${project.parent.basedir}/specs</inputSpecRootDirectory>
                         <sourceFolder>main/java</sourceFolder>
                         <interfaceOnly>true</interfaceOnly>
-                        <dateLibrary>java21</dateLibrary>
+                        <dateLibrary>java8</dateLibrary>
                         <useJakartaEe>true</useJakartaEe>
+                        <useSpringBoot4>true</useSpringBoot4>
+                        <useJackson3>true</useJackson3>
                     </configOptions>
                     <output>${project.build.directory}/generated-sources</output>
                 </configuration>
@@ -533,6 +536,180 @@
                             <generateApiTests>false</generateApiTests>
                             <generateModelTests>false</generateModelTests>
 
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>saferpay-client-generator</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <generatorName>java</generatorName>
+                            <library>restclient</library>
+                            <inputSpec>${project.parent.basedir}/specs/saferpay-openapi-spec.json</inputSpec>
+                            <modelPackage>ch.admin.bj.swiyu.saferpay.client.model</modelPackage>
+                            <apiPackage>ch.admin.bj.swiyu.saferpay.client.api</apiPackage>
+                            <invokerPackage>ch.admin.bj.swiyu.saferpay.client.invoker</invokerPackage>
+                            <!-- The Saferpay spec declares the path parameter customerId twice
+                                 (integer and string) on two Management endpoints, which fails the
+                                 spec validation. Neither endpoint is generated, so skip validation. -->
+                            <skipValidateSpec>true</skipValidateSpec>
+                            <!-- Only the two APIs used by the application are generated -->
+                            <apisToGenerate>PaymentPage,Transaction</apisToGenerate>
+                            <configOptions>
+                                <!-- The application runs on Spring Boot 4 with Jackson 3, and the generated clients hand
+                            their DTOs to a Spring RestClient for serialization. JsonNullable (the default,
+                            openApiNullable=true) is a Jackson 2 type: Jackson 3 serializes it as
+                            {"present":false,"null":false,"nonNull":false,"undefined":true} instead of omitting
+                            the property, which makes every nullable field invalid on the wire. Generate plain
+                            types and omit unset ones instead. -->
+                                <openApiNullable>false</openApiNullable>
+                                <additionalModelTypeAnnotations>
+                                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                                </additionalModelTypeAnnotations>
+                            </configOptions>
+                            <modelsToGenerate>
+                                Alias,
+                                AliasAuthenticationResultBase,
+                                AliasInfo,
+                                AlternativePaymentNotification,
+                                AlternativePaymentProcessingData,
+                                AlternativePaymentRequest,
+                                AlternativePaymentResponse,
+                                AmountWithZero,
+                                AmountWithoutZero,
+                                ApplePay,
+                                AssertCaptureRequest,
+                                AssertCaptureResponse,
+                                AssertRefundRequest,
+                                AssertRefundResponse,
+                                AuthorizeDirectPaymentMeans,
+                                AuthorizeDirectRequest,
+                                AuthorizeDirectResponse,
+                                AuthorizeReferencedRequest,
+                                AuthorizeReferencedResponse,
+                                AuthorizeRequest,
+                                AuthorizeResponse,
+                                BancontactPaymentMethodOptions,
+                                BancontactProcessingData,
+                                BankAccount,
+                                BankAccountBase,
+                                BankAccountInfo,
+                                BasicPayment,
+                                BillingAddressForm,
+                                BlikPaymentMethodOptions,
+                                Brand,
+                                CancelRequest,
+                                CancelResponse,
+                                CaptureReference,
+                                CaptureRequest,
+                                CaptureResponse,
+                                Card,
+                                CardForm,
+                                CardFormInTransactionInitialize,
+                                CardInfo,
+                                ClientInfo,
+                                CustomPlan,
+                                DccInfo,
+                                DccInquiryInfo,
+                                DccInquiryRequest,
+                                DccInquiryResponse,
+                                DccReference,
+                                DeliveryAddressForm,
+                                DirectDebitInfo,
+                                ExternalThreeDsData,
+                                ForeignRetailerMerchantInformation,
+                                FraudPrevention,
+                                GooglePay,
+                                HostedFormStyling,
+                                IdealRefund,
+                                InfoRequest,
+                                InitializePaymentPageRequest,
+                                InitializePaymentPageResponse,
+                                InitializeTransactionRequest,
+                                InitializeTransactionResponse,
+                                InquireRequest,
+                                InstallmentOptions,
+                                InstallmentPlan,
+                                IssuerReference,
+                                IssuerReferenceInfo,
+                                KlarnaAttachment,
+                                KlarnaOptions,
+                                KlarnaPaymentMeans,
+                                LiabilityInfo,
+                                MarketplaceCapture,
+                                MastercardIssuerInstallmentsOptions,
+                                MastercardIssuerInstallmentsSelection,
+                                MerchantFundDistributorCapture,
+                                MultipartCaptureRequest,
+                                MultipartCaptureResponse,
+                                MultipartFinalizeRequest,
+                                MultipartFinalizeResponse,
+                                Notification,
+                                Order2,
+                                OrderItem2,
+                                OriginalCreditTransfer,
+                                P2PEnabledPayment,
+                                P2PEnabledPaymentMeansInfo,
+                                PayPalInfo,
+                                Payer,
+                                PayerInfo,
+                                PayerProfile,
+                                Payment,
+                                PaymentMeans,
+                                PaymentMeansInfo,
+                                PaymentMethodOptions,
+                                PaymentMethodsOptions,
+                                PaymentOptions,
+                                PaymentPagePayment,
+                                PaymentPageTransactionInfoResponse,
+                                PaymentTransaction,
+                                PendingNotification,
+                                Phone,
+                                QueryAlternativePaymentRequest,
+                                QueryAlternativePaymentResponse,
+                                RecurringOptions,
+                                Redirect,
+                                RedirectNotifyUrls,
+                                Refund,
+                                RefundDirect,
+                                RefundDirectRequest,
+                                RefundDirectResponse,
+                                RefundDirectSupportingPaymentMeans,
+                                RefundPaymentMethodsOptions,
+                                RefundRequest,
+                                RefundResponse,
+                                RefundTransaction,
+                                RegisterAlias2,
+                                RegistrationErrorInfo,
+                                RegistrationResult,
+                                RequestAddress,
+                                RequestBillingAddress,
+                                RequestHeader,
+                                ResponseAddress,
+                                ResponseBillingAddress,
+                                ResponseHeader,
+                                ReturnUrl,
+                                RiskFactors,
+                                SaferpayFields,
+                                SchemeToken,
+                                StrongCustomerAuthenticationDirect,
+                                StrongCustomerAuthenticationInteractive,
+                                StrongCustomerAuthenticationReferenced,
+                                ThreeDsInfo,
+                                TokenPanInfo,
+                                TokenizationInfo,
+                                Transaction2,
+                                TransactionInquiryResponse,
+                                TransactionNotification,
+                                TransactionReference,
+                                TransactionTokenPan
+                            </modelsToGenerate>
+                            <groupId>ch.admin.bj.swiyu.saferpay.client</groupId>
+                            <artifactId>saferpay-api-client</artifactId>
+                            <artifactVersion>${project.version}</artifactVersion>
+                            <generateApiTests>false</generateApiTests>
+                            <generateModelTests>false</generateModelTests>
                         </configuration>
                     </execution>
                 </executions>

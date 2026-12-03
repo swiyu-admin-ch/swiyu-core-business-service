@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.18.7
+
+### Changed
+
+- Upgrade the jEAP Spring Boot parent from 41.45.0 to 41.45.1
+- Keep the postgresql 42.7.15 override: the parent still manages 42.7.14
+- Keep the commons-codec 1.23.0 override: the parent still manages 1.22.1
+- Re-scan the dependency trees and the container image with Snyk: no open high or critical findings. The
+  unfixed jaxb-core XXE finding SNYK-JAVA-ORGGLASSFISHJAXB-20883142 stays ignored until 2027-01-16
+
+## 4.18.6
+
+### Changed
+
+- payment: upgrade to saferpay API 1.55
+- payment: added missing notify-url in payment initiation
+- payment: cancel-on-missing-liability-shift path is now respected
+- payment: cardholder no longer hard coded
+- payment: removed the `CANCELLED` payment status. A payment that the payer cancelled or aborted ends as `FAILED`,
+  like a declined or expired one. The API no longer reports the status, and a filter that still sends it is rejected
+  as an invalid value
+
+## 4.18.5
+
+### Fixed
+
+- PAMS api does not answer with a good 404 on already deleted BPs but with a 401
+
 ## 4.18.4
 
 ### Changed
@@ -81,14 +109,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `PaymentReconciliationJob`: every 5 minutes it finalizes `PENDING` payments whose Saferpay webhook never arrived,
-  once their Saferpay session has expired. Also fixes the payment events, which could not be published before
-  (missing message contracts, wrong Kafka key, missing transaction in the webhook)
+  once their Saferpay session has expired. Also fixes the payment events, which could not be published before (missing
+  message contracts, wrong Kafka key, missing transaction in the webhook)
 
 ## 4.16.0
 
 ### Fixed
 
-- A trust onboarding submission can no longer be edited once it has been submitted or resubmitted: the update endpoint answers 400 with `editing_blocked` instead of failing with a server error
+- A trust onboarding submission can no longer be edited once it has been submitted or resubmitted: the update endpoint
+  answers 400 with `editing_blocked` instead of failing with a server error
 - A trust onboarding submission can no longer ask for a partner type other than the one the business partner has; an
   update that omits the partner type keeps the stored one instead of reading it as `BUSINESS`
 
@@ -172,8 +201,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Saferpay is reachable from the stages: its calls can now go through an outgoing HTTP proxy
-  (`payment.saferpay.proxy` / `PAYMENT_SAFERPAY_PROXY`, e.g. `http://prxp01.admin.ch:8080`)
+- Saferpay is reachable from the stages: its calls can now go through an outgoing HTTP proxy (`payment.saferpay.proxy` /
+  `PAYMENT_SAFERPAY_PROXY`, e.g. `http://prxp01.admin.ch:8080`)
 
 ## 4.14.1
 
@@ -205,13 +234,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Tests only: resolve Sonar findings in the payment retry tests (one throwing call per `assertThatThrownBy` lambda) and fix the flaky `TrustOnboardingServiceIT.markAsInformationRequested_succeeds`, which failed when the clock crossed a second between two `Instant.now()` calls
+- Tests only: resolve Sonar findings in the payment retry tests (one throwing call per `assertThatThrownBy` lambda) and
+  fix the flaky `TrustOnboardingServiceIT.markAsInformationRequested_succeeds`, which failed when the clock crossed a
+  second between two `Instant.now()` calls
 
 ## 4.13.0
 
 ### Added
 
-- `POST /api/v2/internal/payment/retry` starts a new payment for a payment that failed or was cancelled, so the user can pay again. The previous payment is left unchanged: every attempt needs its own referenceId and Saferpay token, so a retry creates a new payment with the same product, amount and currency and sends the browser back to the same frontend page with the new payment id. A payment that is still pending or already succeeded is answered with `409 Conflict` and the new error code `payment_not_retryable`.
+- `POST /api/v2/internal/payment/retry` starts a new payment for a payment that failed or was cancelled, so the user can
+  pay again. The previous payment is left unchanged: every attempt needs its own referenceId and Saferpay token, so a
+  retry creates a new payment with the same product, amount and currency and sends the browser back to the same frontend
+  page with the new payment id. A payment that is still pending or already succeeded is answered with `409 Conflict` and
+  the new error code `payment_not_retryable`.
 
 ## 4.12.2
 

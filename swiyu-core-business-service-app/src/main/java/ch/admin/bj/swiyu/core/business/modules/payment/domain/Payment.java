@@ -19,8 +19,11 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
  * A payment for a product, initiated with Saferpay. Fields for status transitions to
- * SUCCEEDED/FAILED/CANCELLED, saferpayTransactionId, payedAt, holdername, paymentMethod,
+ * SUCCEEDED/FAILED, saferpayTransactionId, payedAt, holdername, paymentMethod,
  * and liabilityShift are populated by the payment finalization flow (assert/capture).
+ * <p>
+ * A payment that is not completed always ends as FAILED, whether it was declined at Saferpay, expired, or
+ * cancelled by the payer.
  */
 @Entity
 @Getter
@@ -150,13 +153,6 @@ public class Payment {
         this.paymentMethod = paymentMethod;
         this.holdername = holdername;
         this.liabilityShift = liabilityShift;
-    }
-
-    /**
-     * Marks payment as CANCELLED when user aborts or payment expires.
-     */
-    public void markAsCancelled() {
-        this.status = PaymentStatus.CANCELLED;
     }
 
     /**

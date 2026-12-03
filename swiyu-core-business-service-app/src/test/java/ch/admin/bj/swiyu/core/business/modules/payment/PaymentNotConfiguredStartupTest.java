@@ -3,11 +3,10 @@ package ch.admin.bj.swiyu.core.business.modules.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.DefaultSaferpayClient;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentConfig;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
-import ch.admin.bj.swiyu.core.business.modules.payment.config.SaferpayConfig;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.DefaultSaferpayClient;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
@@ -66,6 +65,6 @@ class PaymentNotConfiguredStartupTest {
 
     @Configuration
     @EnableConfigurationProperties({ PaymentProperties.class, FunctionalityProperties.class })
-    @Import({ PaymentConfig.class, SaferpayConfig.class, DefaultSaferpayClient.class })
+    @Import({ PaymentConfig.class })
     static class PaymentTestConfiguration {}
 }

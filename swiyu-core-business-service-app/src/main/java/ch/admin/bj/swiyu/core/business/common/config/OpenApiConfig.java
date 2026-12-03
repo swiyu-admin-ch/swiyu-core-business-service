@@ -126,7 +126,7 @@ public class OpenApiConfig {
     @Bean
     public GroupedOpenApi saferPay() {
         return GroupedOpenApi.builder()
-            .group("B2B_PAYMNET")
+            .group("B2B_PAYMENT")
             .pathsToMatch("/api/*/saferpay/**")
             .packagesToScan(API_PACKAGE_NAME)
             .addOpenApiCustomizer(openApi ->

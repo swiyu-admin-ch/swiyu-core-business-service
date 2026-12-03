@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializePaymentCommand;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentRetryRequestDto;
@@ -15,9 +18,6 @@ import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayClient;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayInitializePaymentCommand;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
@@ -389,24 +389,6 @@ class PaymentInternalControllerIT {
 
     @Test
     @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_cancelledPayment_thenCreated() throws Exception {
-        var previous = savePayment(ENTITY_A, "P-00000002");
-        previous.markAsCancelled();
-        repos.payment.saveAndFlush(previous);
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isCreated());
-
-        assertThat(repos.payment.findAll()).hasSize(2);
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
     void retryPayment_pendingPayment_thenConflict() throws Exception {
         var previous = savePayment(ENTITY_A, "P-00000003");
 
@@ -672,23 +654,6 @@ class PaymentInternalControllerIT {
     void getPaymentReceipt_failedPayment_returns409() throws Exception {
         var payment = savePayment(ENTITY_A, "P-00000001");
         payment.markAsFailed();
-        repos.payment.saveAndFlush(payment);
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.get(
-                    RECEIPT_URL_BASE + "/" + ENTITY_A_S + "/payment/" + payment.getId() + "/receipt"
-                )
-            )
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.errorCode").value("payment_receipt_not_available"));
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = READ_ROLE)
-    void getPaymentReceipt_cancelledPayment_returns409() throws Exception {
-        var payment = savePayment(ENTITY_A, "P-00000001");
-        payment.markAsCancelled();
         repos.payment.saveAndFlush(payment);
 
         mockMvc

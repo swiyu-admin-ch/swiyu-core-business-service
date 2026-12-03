@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay;
+package ch.admin.bj.swiyu.core.business.common.saferpay.client.model;
 
 /**
  * Input for {@link SaferpayClient#initialize(SaferpayInitializePaymentCommand)}.

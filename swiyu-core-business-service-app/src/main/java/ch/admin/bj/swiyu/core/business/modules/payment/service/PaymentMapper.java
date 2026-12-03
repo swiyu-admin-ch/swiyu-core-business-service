@@ -44,7 +44,6 @@ public class PaymentMapper {
         return switch (dto) {
             case PENDING -> PaymentStatus.PENDING;
             case FAILED -> PaymentStatus.FAILED;
-            case CANCELLED -> PaymentStatus.CANCELLED;
             case SUCCEEDED -> PaymentStatus.SUCCEEDED;
         };
     }
@@ -53,7 +52,6 @@ public class PaymentMapper {
         return switch (status) {
             case PENDING -> PaymentStatusDto.PENDING;
             case FAILED -> PaymentStatusDto.FAILED;
-            case CANCELLED -> PaymentStatusDto.CANCELLED;
             case SUCCEEDED -> PaymentStatusDto.SUCCEEDED;
         };
     }

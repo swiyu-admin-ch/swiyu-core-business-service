@@ -1,4 +1,6 @@
-package ch.admin.bj.swiyu.core.business.modules.payment.domain.saferpay;
+package ch.admin.bj.swiyu.core.business.common.saferpay.client;
+
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.*;
 
 public interface SaferpayClient {
     SaferpayInitializeResult initialize(SaferpayInitializePaymentCommand command);

@@ -51,7 +51,7 @@ public class DemoPaymentData {
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f05"),
             DemoData.DemoCase.BUSINESS_BP_BASE_ONBOARDING_ONLY.bp.id(),
             "P-DE000005",
-            DemoPayment.DemoPaymentStatus.CANCELLED,
+            DemoPayment.DemoPaymentStatus.FAILED,
             null
         )
     );
@@ -78,7 +78,6 @@ public class DemoPaymentData {
         public enum DemoPaymentStatus {
             PENDING,
             FAILED,
-            CANCELLED,
             SUCCEEDED,
         }
     }

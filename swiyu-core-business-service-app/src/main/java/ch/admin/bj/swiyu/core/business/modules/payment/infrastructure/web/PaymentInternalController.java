@@ -215,7 +215,7 @@ class PaymentInternalController {
     )
     @ApiResponse(
         responseCode = "409",
-        description = "The payment is neither FAILED nor CANCELLED, so it cannot be retried. Possible error codes: PAYMENT_NOT_RETRYABLE.",
+        description = "The payment is not FAILED, so it cannot be retried. Possible error codes: PAYMENT_NOT_RETRYABLE.",
         content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
     )
     public PaymentInitializationResponseDto retryPayment(@Valid @RequestBody PaymentRetryRequestDto request) {

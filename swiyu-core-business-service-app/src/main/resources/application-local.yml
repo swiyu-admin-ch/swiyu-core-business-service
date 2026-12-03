@@ -48,6 +48,7 @@ payment:
     terminal-id: "unused-dummy-value" # required value, but not needed when using mock
     customer-id: "unused-dummy-value" # required value, but not needed when using mock
     base-url: "https://test.saferpay.com/api"
+    notify-url: "http://localhost:8200/api/v1/saferpay/notify" # required value, but not called when using mock
 
 jeap:
   logging:

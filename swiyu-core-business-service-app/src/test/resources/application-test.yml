@@ -207,6 +207,7 @@ payment:
     terminal-id: "maven-tests-terminal"
     customer-id: "maven-tests-customer"
     base-url: "https://test.saferpay.com/api"
+    notify-url: "https://cbs.example.local/api/v1/saferpay/notify"
   product-catalog:
     - type: BASE_REGISTRATION
       description: "swiyu Base Registry"

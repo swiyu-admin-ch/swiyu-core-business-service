@@ -284,7 +284,6 @@ public class DemoDataImportService {
             );
             switch (demoPayment.status()) {
                 case FAILED -> payment.markAsFailed();
-                case CANCELLED -> payment.markAsCancelled();
                 case SUCCEEDED -> payment.markAsSucceeded(
                     "DEMO-TX-" + demoPayment.id(), // demo transaction ID
                     demoPayment.payedAt(),

@@ -78,7 +78,7 @@ class DemoDataImportServiceIT {
         assertThat(repos.payment.findAll()).hasSize(DemoPaymentData.PAYMENTS.size());
         assertThat(repos.payment.findAll())
             .extracting(Payment::getStatus)
-            .contains(PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.CANCELLED, PaymentStatus.SUCCEEDED);
+            .contains(PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.SUCCEEDED);
     }
 
     @Test

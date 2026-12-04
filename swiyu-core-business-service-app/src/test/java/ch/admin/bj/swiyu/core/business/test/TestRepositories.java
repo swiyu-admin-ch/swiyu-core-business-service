@@ -4,6 +4,7 @@ import ch.admin.bj.swiyu.core.business.modules.documents.domain.PartnerDocuments
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntryRepository;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityRepository;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerRepository;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntryRepository;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustAdditionalDidsSubmissionRepository;
@@ -38,6 +39,7 @@ public class TestRepositories {
     public final StatusListEntryRepository statusListEntry;
     public final ProtectedVerificationSubmissionRepository protectedVerificationSubmission;
     public final PaymentRepository payment;
+    public final OrderRepository order;
 
     /**
      * Truncates all tables.
@@ -49,6 +51,9 @@ public class TestRepositories {
             commit();
         }
         // now each delete in separate transaction
+        // payments reference their order, both reference the business partner
+        payment.deleteAllInBatch();
+        order.deleteAllInBatch();
         partnerDocuments.deleteAllInBatch();
         identifierEntry.deleteAllInBatch();
         businessPartnerIdentity.deleteAllInBatch();
@@ -59,7 +64,6 @@ public class TestRepositories {
         vqpsSubmission.deleteAllInBatch();
         statusListEntry.deleteAllInBatch();
         protectedVerificationSubmission.deleteAllInBatch();
-        payment.deleteAllInBatch();
         if (activeTransaction) {
             // so all tests start with an open transaction
             startNewTransaction();

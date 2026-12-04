@@ -9,6 +9,7 @@ import java.util.UUID;
 @Schema(name = "PaymentInitializationRequest")
 public record PaymentInitializationRequestDto(
     @NotNull @Schema(description = "Id of the business partner the payment is for.") UUID businessPartnerId,
+    @NotNull @Schema(description = "Id of the order the payment pays for.") UUID orderId,
     @NotNull @Schema(description = "Product to purchase.") ProductTypeDto product,
     @NotNull
     @Schema(

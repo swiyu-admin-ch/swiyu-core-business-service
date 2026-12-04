@@ -21,44 +21,40 @@ public class DemoPaymentData {
         // default BP: a failed first attempt followed by a successful one
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f01"),
-            DemoData.DemoCase.BUSINESS_BP_TRUST_ONBOARDING_RE_VERIFICATION.bp.id(),
+            DemoOrderData.TRUST_ONBOARDING_RE_VERIFICATION,
             "P-DE000001",
             DemoPayment.DemoPaymentStatus.FAILED,
             null
         ),
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f02"),
-            DemoData.DemoCase.BUSINESS_BP_TRUST_ONBOARDING_RE_VERIFICATION.bp.id(),
+            DemoOrderData.TRUST_ONBOARDING_RE_VERIFICATION,
             "P-DE000002",
             DemoPayment.DemoPaymentStatus.SUCCEEDED,
             Instant.now().minus(3, ChronoUnit.DAYS)
         ),
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f03"),
-            DemoData.DemoCase.BP_VERIFIED_NO_PROTECTED_VERIFICATION.bp.id(),
+            DemoOrderData.VERIFIED_NO_PROTECTED_VERIFICATION,
             "P-DE000003",
             DemoPayment.DemoPaymentStatus.SUCCEEDED,
             Instant.now().minus(30, ChronoUnit.DAYS)
         ),
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f04"),
-            DemoData.DemoCase.BP_WANTS_TO_BE_TRUSTED.bp.id(),
+            DemoOrderData.WANTS_TO_BE_TRUSTED,
             "P-DE000004",
             DemoPayment.DemoPaymentStatus.PENDING,
             null
         ),
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f05"),
-            DemoData.DemoCase.BUSINESS_BP_BASE_ONBOARDING_ONLY.bp.id(),
+            DemoOrderData.BASE_ONBOARDING_ONLY,
             "P-DE000005",
             DemoPayment.DemoPaymentStatus.FAILED,
             null
         )
     );
-
-    public static List<UUID> ids() {
-        return PAYMENTS.stream().map(DemoPayment::id).toList();
-    }
 
     public static String returnUrl(String returnOrigin, UUID paymentId) {
         return UriComponentsBuilder.fromUriString(returnOrigin)
@@ -70,11 +66,15 @@ public class DemoPaymentData {
     /** All demo payments are for product BASE_REGISTRATION. */
     public record DemoPayment(
         @NotNull UUID id,
-        @NotNull UUID businessPartnerId,
+        @NotNull DemoOrderData.DemoOrder order,
         @NotNull String referenceId,
         @NotNull DemoPaymentStatus status,
         Instant payedAt
     ) {
+        public UUID businessPartnerId() {
+            return order.businessPartnerId();
+        }
+
         public enum DemoPaymentStatus {
             PENDING,
             FAILED,

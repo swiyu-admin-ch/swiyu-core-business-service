@@ -32,6 +32,7 @@ package "Management" #E8F5E9 {
         + payedForDidSlots : int
         + payedForTrustVerification : boolean
         + hardDeleteAllowed : boolean
+        + provisioned : boolean
         + uid : String
         -- jsonb --
         + entityName : Map<String,String>
@@ -331,17 +332,13 @@ package "Payment" #FFF9C4 {
     enum PaymentStatus {
         PENDING
         FAILED
-        CANCELLED
         SUCCEEDED
-    }
-
-    enum ProductType {
-        BASE_REGISTRATION
     }
 
     entity Payment <<entity>> {
         + id : UUID <<PK>>
         + businessPartnerId : UUID <<FK>>
+        + orderId : UUID <<FK>>
         + referenceId : String
         + version : Long
         + status : PaymentStatus
@@ -365,6 +362,44 @@ package "Payment" #FFF9C4 {
 }
 
 ' ========================
+' APP MODULE - ORDER
+' ========================
+
+package "Order" #DCEDC8 {
+
+    enum OrderStatus {
+        PAYMENT_REQUIRED
+        SETTLED
+        EXPIRED
+    }
+
+    enum PaymentNotRequiredReason {
+        GOVERNMENTAL
+        PAYMENT_DISABLED
+        RENEWAL
+    }
+
+    entity Order <<entity>> {
+        + id : UUID <<PK>>
+        + businessPartnerId : UUID <<FK>>
+        + version : Long
+        + productType : ProductType
+        + status : OrderStatus
+        + paymentNotRequiredReason : PaymentNotRequiredReason
+        + trustOnboardingSubmissionId : UUID
+        + paid : boolean
+        + expiredAt : Instant
+        + provisionedAt : Instant
+        -- embedded --
+        + auditMetadata : AuditMetadata
+    }
+
+    Order --> OrderStatus : status
+    Order --> PaymentNotRequiredReason : paymentNotRequiredReason
+    Order --> ProductType : productType
+}
+
+' ========================
 ' CROSS-MODULE RELATIONSHIPS
 ' ========================
 
@@ -378,12 +413,20 @@ BusinessEntity ||--o{ ProtectedVerificationSubmission : "partnerId"
 BusinessEntity ||--o{ PartnerDocument : "partnerId"
 TrustOnboardingSubmission ||--o{ PartnerDocument : "trustOnboardingSubmissionId"
 BusinessEntity ||--o{ Payment : "businessPartnerId"
+BusinessEntity ||--o{ Order : "businessPartnerId"
+Order ||--o{ Payment : "orderId"
 
 ' ========================
 ' VALUE OBJECTS (secondary)
 ' ========================
 
 package "Common Value Objects" #EEEEFF {
+
+    enum ProductType {
+        BASE_REGISTRATION
+        ADDITIONAL_DID
+        TRUST_REGISTRATION
+    }
 
     class AuditMetadata <<embeddable>> {
         + lastModifiedAt : Instant

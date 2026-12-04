@@ -4,15 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessage;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageRepository;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentChangeNotificationReceivedEvent;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +44,7 @@ class SaferpayCallbackOutboxIT {
 
     @BeforeEach
     void setUp() {
-        repos.payment.deleteAllInBatch();
+        repos.truncateTables();
         // the outbox repository needs a transaction
         transactionTemplate.executeWithoutResult(status -> {
             var messages = deferredMessageRepository.findAll();
@@ -58,15 +56,9 @@ class SaferpayCallbackOutboxIT {
 
     @Test
     void callbackForExistingPayment_publishesChangeNotification() {
+        var order = OrderTestData.savedOrderOfNewPartner(repos);
         repos.payment.saveAndFlush(
-            new Payment(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                "P-CB000001",
-                ProductType.BASE_REGISTRATION,
-                Amount.chf(15_000),
-                "https://portal.example.local/payment"
-            )
+            PaymentTestData.pendingPayment(order.getBusinessPartnerId(), order.getId(), "P-CB000001")
         );
 
         // no surrounding transaction, like the controller

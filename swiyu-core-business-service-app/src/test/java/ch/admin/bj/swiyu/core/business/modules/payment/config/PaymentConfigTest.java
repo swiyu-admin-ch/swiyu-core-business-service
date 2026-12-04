@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -8,6 +9,7 @@ import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClientProp
 import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 class PaymentConfigTest {
 
@@ -46,17 +48,38 @@ class PaymentConfigTest {
             .hasMessageContaining("payment.saferpay.notify-url");
     }
 
+    @Test
+    void saferpayApiClient_stripsTrailingSlashesFromBaseUrl() {
+        var saferpay = new SaferpayClientProperties(
+            "terminal-1",
+            "customer-1",
+            URI.create("https://test.saferpay.com/api//"),
+            URI.create("https://cbs.example/api/v1/saferpay/notify"),
+            null,
+            null
+        );
+        var properties = paymentProperties(List.of("https://portal.example.local"), saferpay);
+        var config = new PaymentConfig(new FunctionalityProperties(true, true), properties);
+
+        var apiClient = config.saferpayApiClient(RestClient.builder().build(), properties);
+
+        assertThat(apiClient.getBasePath()).isEqualTo("https://test.saferpay.com/api");
+    }
+
     private PaymentConfig config(
         boolean paymentEnabled,
         List<String> allowedReturnOrigins,
         SaferpayClientProperties saferpay
     ) {
         var functionality = new FunctionalityProperties(true, paymentEnabled);
-        var properties = new PaymentProperties(
+        return new PaymentConfig(functionality, paymentProperties(allowedReturnOrigins, saferpay));
+    }
+
+    private PaymentProperties paymentProperties(List<String> allowedReturnOrigins, SaferpayClientProperties saferpay) {
+        return new PaymentProperties(
             allowedReturnOrigins,
             saferpay,
             List.of(new PaymentProperties.Product("BASE_REGISTRATION", "Base", 15_000))
         );
-        return new PaymentConfig(functionality, properties);
     }
 }

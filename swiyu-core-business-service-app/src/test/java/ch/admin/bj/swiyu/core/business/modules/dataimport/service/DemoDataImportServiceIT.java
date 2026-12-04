@@ -7,22 +7,27 @@ import static org.mockito.Mockito.when;
 
 import ch.admin.bj.swiyu.antivirus.client.api.ScanApi;
 import ch.admin.bj.swiyu.antivirus.client.model.ScanResult;
-import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoData;
+import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoOrderData;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoPaymentData;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsClient;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionType;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -69,65 +74,73 @@ class DemoDataImportServiceIT {
     }
 
     @Test
-    void generatedPayments_canBeReimported() {
+    void generatedOrdersAndPayments_canBeReimported() {
         setSystemSecurityContext();
-        demoDataImportService.generatePayments();
-        demoDataImportService.deleteDemoPayments();
-        demoDataImportService.generatePayments();
+        demoDataImportService.generateBusinessPartners();
+        demoDataImportService.generateOrdersAndPayments();
 
+        demoDataImportService.generateOrdersAndPayments();
+
+        assertThat(repos.order.findAll()).hasSize(DemoOrderData.ORDERS.size());
+        assertThat(repos.order.findAll())
+            .filteredOn(order -> order.getStatus() == OrderStatus.SETTLED)
+            .extracting(Order::getId)
+            .containsExactlyInAnyOrder(
+                DemoOrderData.TRUST_ONBOARDING_RE_VERIFICATION.id(),
+                DemoOrderData.VERIFIED_NO_PROTECTED_VERIFICATION.id()
+            );
         assertThat(repos.payment.findAll()).hasSize(DemoPaymentData.PAYMENTS.size());
         assertThat(repos.payment.findAll())
             .extracting(Payment::getStatus)
             .contains(PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.SUCCEEDED);
+        assertThat(repos.payment.findAll()).extracting(Payment::getOrderId).isSubsetOf(DemoOrderData.ids());
     }
 
     @Test
-    void generatedPayments_pendingPaymentOfTester_isKeptAndDemoPendingPaymentSkipped() {
+    void generatedPendingPayment_isLeftAloneByTheReconciliationJob() {
         setSystemSecurityContext();
-        var demoPartnerId = DemoData.DemoCase.BP_WANTS_TO_BE_TRUSTED.bp.id();
-        var testerPayment = repos.payment.saveAndFlush(
-            new Payment(
-                UUID.randomUUID(),
-                demoPartnerId,
-                "P-0000FFFF",
-                ProductType.BASE_REGISTRATION,
-                Amount.chf(15_000),
-                "https://portal.example.local/callback"
-            )
-        );
-
-        demoDataImportService.deleteDemoPayments();
-        demoDataImportService.generatePayments();
-
+        demoDataImportService.generateBusinessPartners();
+        demoDataImportService.generateOrdersAndPayments();
         var demoPendingPaymentId = DemoPaymentData.PAYMENTS.stream()
-            .filter(payment -> payment.businessPartnerId().equals(demoPartnerId))
+            .filter(payment -> payment.status() == DemoPaymentData.DemoPayment.DemoPaymentStatus.PENDING)
             .findFirst()
             .orElseThrow()
             .id();
-        assertThat(repos.payment.findById(testerPayment.getId())).isPresent();
-        assertThat(repos.payment.findById(demoPendingPaymentId)).isEmpty();
-        assertThat(repos.payment.findAll()).hasSize(DemoPaymentData.PAYMENTS.size());
+
+        var now = Instant.now();
+        var toReconcile = repos.payment.findPendingPaymentIdsToReconcile(
+            now.minus(Duration.ofMinutes(5)),
+            now.minus(Duration.ofHours(24)),
+            Pageable.ofSize(50)
+        );
+
+        var demoPayment = repos.payment.findById(demoPendingPaymentId).orElseThrow();
+        assertThat(demoPayment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(demoPayment.getSaferpayExpiration()).isAfter(now.plus(Duration.ofDays(300)));
+        assertThat(toReconcile).isEmpty();
     }
 
     @Test
-    void deleteDemoPayments_paymentOfTesterForDemoPartner_isKept() {
+    void generatedOrdersAndPayments_partnerWithOrderOfTester_isSkipped() {
         setSystemSecurityContext();
-        var demoPartnerId = DemoData.DemoCase.BUSINESS_BP_TRUST_ONBOARDING_RE_VERIFICATION.bp.id();
-        var testerPayment = new Payment(
-            UUID.randomUUID(),
-            demoPartnerId,
-            "P-0000FFFE",
-            ProductType.BASE_REGISTRATION,
-            Amount.chf(15_000),
-            "https://portal.example.local/callback"
+        demoDataImportService.generateBusinessPartners();
+        var demoPartnerId = DemoOrderData.WANTS_TO_BE_TRUSTED.businessPartnerId();
+        var testerOrder = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(demoPartnerId));
+        var testerPayment = repos.payment.saveAndFlush(
+            PaymentTestData.pendingPayment(demoPartnerId, testerOrder.getId(), "P-0000FFFF")
         );
-        testerPayment.markAsFailed();
-        repos.payment.saveAndFlush(testerPayment);
-        demoDataImportService.generatePayments();
 
-        demoDataImportService.deleteDemoPayments();
+        demoDataImportService.generateOrdersAndPayments();
 
-        assertThat(repos.payment.findAll()).extracting(Payment::getId).containsExactly(testerPayment.getId());
+        assertThat(repos.order.findAll())
+            .filteredOn(order -> order.getBusinessPartnerId().equals(demoPartnerId))
+            .extracting(Order::getId)
+            .containsExactly(testerOrder.getId());
+        assertThat(repos.payment.findAll())
+            .filteredOn(payment -> payment.getBusinessPartnerId().equals(demoPartnerId))
+            .extracting(Payment::getId)
+            .containsExactly(testerPayment.getId());
+        assertThat(repos.order.findAll()).hasSize(DemoOrderData.ORDERS.size());
     }
 
     @Test

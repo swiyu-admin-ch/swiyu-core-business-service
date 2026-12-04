@@ -11,6 +11,7 @@ import java.util.UUID;
 public record PaymentDto(
     @NotNull UUID id,
     @NotNull @Schema(description = "Id of the business partner the payment is for.") UUID businessPartnerId,
+    @NotNull @Schema(description = "Id of the order the payment pays for.") UUID orderId,
     @NotNull
     @Schema(description = "Human-readable id of the payment, also known to Saferpay.", example = "P-A3F8B2C1")
     String referenceId,

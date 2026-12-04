@@ -11,6 +11,9 @@ import static org.mockito.Mockito.when;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystem;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayAmount;
@@ -24,9 +27,9 @@ import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitialization
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentFinalizationFailedException;
-import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentRetryNotAllowedException;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import java.net.URI;
@@ -37,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -64,6 +68,7 @@ class PaymentServiceIT {
     TransactionalOutbox transactionalOutbox;
 
     private UUID testBusinessPartnerId;
+    private UUID testOrderId;
 
     @BeforeEach
     void setUp() {
@@ -76,6 +81,7 @@ class PaymentServiceIT {
         var testPartner = businessPartnerA();
         testPartner.setId(testBusinessPartnerId);
         repos.businessPartner.saveAndFlush(testPartner);
+        testOrderId = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(testBusinessPartnerId)).getId();
     }
 
     @Test
@@ -95,12 +101,14 @@ class PaymentServiceIT {
         var response = paymentService.initiatePayment(
             new PaymentInitializationRequestDto(
                 testBusinessPartnerId,
+                testOrderId,
                 ProductTypeDto.BASE_REGISTRATION,
                 URI.create("https://portal.example.local/callback").toURL()
             )
         );
 
         var updated = repos.payment.findById(response.paymentId()).orElseThrow();
+        assertThat(updated.getOrderId()).isEqualTo(testOrderId);
         assertThat(updated.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(updated.getSaferpayToken()).isEqualTo("token-xyz");
         assertThat(updated.getSaferpayRedirectUrl()).isEqualTo("https://saferpay.example/redirect/xyz");
@@ -112,6 +120,7 @@ class PaymentServiceIT {
     void initiatePayment_saferpayFails_marksPaymentFailedSoANewPaymentCanBeInitiated() throws Exception {
         var request = new PaymentInitializationRequestDto(
             testBusinessPartnerId,
+            testOrderId,
             ProductTypeDto.BASE_REGISTRATION,
             URI.create("https://portal.example.local/callback").toURL()
         );
@@ -130,66 +139,12 @@ class PaymentServiceIT {
     }
 
     @Test
-    void retryPayment_failedPayment_createsNewPendingPaymentAndKeepsTheFailedOne() {
-        var previousId = UUID.randomUUID();
-        var previous = new Payment(
-            previousId,
-            testBusinessPartnerId,
-            "P-00000003",
-            ProductType.BASE_REGISTRATION,
-            Amount.chf(20_000),
-            "https://portal.example.local/callback/" + previousId
-        );
-        previous.markAsFailed();
-        repos.payment.saveAndFlush(previous);
-        when(saferpayClient.initialize(any())).thenReturn(
-            new SaferpayInitializeResult(
-                "token-retry",
-                "https://saferpay.example/redirect/retry",
-                Instant.now().plusSeconds(600)
-            )
-        );
-
-        var response = paymentService.retryPayment(previousId, testBusinessPartnerId);
-
-        var created = repos.payment.findById(response.paymentId()).orElseThrow();
-        assertThat(created.getId()).isNotEqualTo(previousId);
-        assertThat(created.getStatus()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(created.getProduct()).isEqualTo(ProductType.BASE_REGISTRATION);
-        assertThat(created.getAmount().getValue()).isEqualTo(20_000L);
-        assertThat(created.getSaferpayToken()).isEqualTo("token-retry");
-        assertThat(created.getReturnUrl()).isEqualTo("https://portal.example.local/callback/" + created.getId());
-        assertThat(repos.payment.findById(previousId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
-        assertThat(repos.payment.findAll()).hasSize(2);
-    }
-
-    @Test
-    void retryPayment_pendingPayment_isRejectedAndCreatesNoSecondPayment() {
-        var pendingId = UUID.randomUUID();
-        repos.payment.saveAndFlush(
-            new Payment(
-                pendingId,
-                testBusinessPartnerId,
-                "P-00000004",
-                ProductType.BASE_REGISTRATION,
-                Amount.chf(15_000),
-                "https://portal.example.local/callback/" + pendingId
-            )
-        );
-
-        assertThatThrownBy(() -> paymentService.retryPayment(pendingId, testBusinessPartnerId)).isInstanceOf(
-            PaymentRetryNotAllowedException.class
-        );
-
-        assertThat(repos.payment.findAll()).hasSize(1);
-    }
-
-    @Test
     void uniqueIndex_rejectsSecondPendingPaymentForSameBusinessPartnerAndProduct() {
         repos.payment.saveAndFlush(
             new Payment(
                 UUID.randomUUID(),
                 testBusinessPartnerId,
+                testOrderId,
                 "P-00000001",
                 ProductType.BASE_REGISTRATION,
                 Amount.chf(15_000),
@@ -199,6 +154,7 @@ class PaymentServiceIT {
         var second = new Payment(
             UUID.randomUUID(),
             testBusinessPartnerId,
+            testOrderId,
             "P-00000002",
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),
@@ -292,25 +248,45 @@ class PaymentServiceIT {
     }
 
     @Test
-    void finalizePayment_missingSaferpayToken_marksPaymentFailedAndThrows() {
-        var payment = new Payment(
-            UUID.randomUUID(),
-            testBusinessPartnerId,
-            "P-IT-NO-TOKEN",
-            ProductType.BASE_REGISTRATION,
-            Amount.chf(15_000),
-            "https://portal.example.local/callback"
+    void finalizePayment_noSaferpayToken_marksPaymentFailedWithoutError() {
+        // the Saferpay payment page was never opened, e.g. a demo payment
+        var payment = repos.payment.saveAndFlush(
+            PaymentTestData.pendingPayment(testBusinessPartnerId, testOrderId, "P-IT-NOTOKEN")
         );
-        var paymentId = payment.getId();
-        repos.payment.saveAndFlush(payment);
 
-        assertThatThrownBy(() -> paymentService.finalizePayment(paymentId))
-            .isInstanceOf(PaymentFinalizationFailedException.class)
-            .hasMessageContaining("no Saferpay token");
+        paymentService.finalizePayment(payment.getId());
 
-        var updated = repos.payment.findById(payment.getId()).orElseThrow();
-        assertThat(updated.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(repos.payment.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
         verify(saferpayClient, never()).assertPayment(any());
+    }
+
+    @Test
+    void finalizePayment_assertReportsTransactionFailed_marksPaymentFailedWithoutError() {
+        // Saferpay answers a client error when the payer cancelled or never finished the payment page
+        var payment = createPendingPaymentWithToken("token-123");
+        when(saferpayClient.assertPayment(any())).thenThrow(
+            new ExternalSystemException("PaymentPage/Assert", ExternalSystem.SAFERPAY, HttpStatus.PAYMENT_REQUIRED)
+        );
+
+        paymentService.finalizePayment(payment.getId());
+
+        assertThat(repos.payment.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
+    }
+
+    @Test
+    void finalizePayment_assertUnauthorized_marksPaymentFailedAndThrows() {
+        // a rejected Saferpay login is a configuration problem somebody has to fix
+        var payment = createPendingPaymentWithToken("token-123");
+        when(saferpayClient.assertPayment(any())).thenThrow(
+            new ExternalSystemException("PaymentPage/Assert", ExternalSystem.SAFERPAY, HttpStatus.UNAUTHORIZED)
+        );
+
+        var paymentId = payment.getId();
+        assertThatThrownBy(() -> paymentService.finalizePayment(paymentId)).isInstanceOf(
+            PaymentFinalizationFailedException.class
+        );
+
+        assertThat(repos.payment.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
     }
 
     @Test
@@ -565,6 +541,7 @@ class PaymentServiceIT {
         var payment = new Payment(
             UUID.randomUUID(),
             testBusinessPartnerId,
+            testOrderId,
             "P-IT-" + UUID.randomUUID().toString().substring(0, 8),
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),
@@ -578,6 +555,7 @@ class PaymentServiceIT {
         var payment = new Payment(
             UUID.randomUUID(),
             testBusinessPartnerId,
+            testOrderId,
             "P-IT-SUCCEEDED",
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),
@@ -596,6 +574,7 @@ class PaymentServiceIT {
         var payment = new Payment(
             UUID.randomUUID(),
             testBusinessPartnerId,
+            testOrderId,
             "P-IT-FAILED",
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),

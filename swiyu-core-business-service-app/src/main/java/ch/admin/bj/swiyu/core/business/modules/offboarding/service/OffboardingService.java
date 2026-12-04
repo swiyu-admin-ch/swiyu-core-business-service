@@ -4,6 +4,8 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
+import ch.admin.bj.swiyu.core.business.modules.order.service.OrderService;
+import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
 import ch.admin.bj.swiyu.core.business.modules.status.service.StatusListEntryService;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustAdditionalDidsService;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
@@ -36,6 +38,8 @@ public class OffboardingService {
     private final ProtectedVerificationSubmissionService protectedVerificationSubmissionService;
     private final TrustAdditionalDidsService trustAdditionalDidsService;
     private final TrustOnboardingService trustOnboardingService;
+    private final PaymentService paymentService;
+    private final OrderService orderService;
 
     public void hardDeleteBusinessPartner(UUID businessPartnerId, AuditTrigger trigger) {
         // The partner row goes last, so its absence means a previous run got all the way through.
@@ -59,6 +63,10 @@ public class OffboardingService {
         protectedVerificationSubmissionService.hardDeleteByPartnerId(businessPartnerId);
         trustAdditionalDidsService.hardDeleteByPartnerId(businessPartnerId);
         trustOnboardingService.hardDeleteByPartnerId(businessPartnerId);
+
+        // Payments before the orders: a payment references its order.
+        paymentService.hardDeleteByPartnerId(businessPartnerId);
+        orderService.hardDeleteByPartnerId(businessPartnerId);
 
         businessPartnerService.hardDeleteBusinessPartner(businessPartnerId, trigger);
         log.info("Hard delete of business partner '{}' completed", businessPartnerId);

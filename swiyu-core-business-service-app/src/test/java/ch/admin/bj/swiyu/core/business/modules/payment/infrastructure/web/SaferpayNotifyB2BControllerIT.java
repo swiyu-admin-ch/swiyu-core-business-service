@@ -11,9 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.common.BeanReferenceMessageKey;
@@ -46,11 +47,13 @@ class SaferpayNotifyB2BControllerIT {
     @MockitoBean
     TransactionalOutbox transactionalOutbox;
 
+    private UUID orderId;
+
     @BeforeEach
     void setUp() {
         repos.truncateTables();
         insertTestBusinessPartners(repos.businessPartner);
-        repos.payment.deleteAll();
+        orderId = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(ENTITY_A)).getId();
     }
 
     @Test
@@ -75,6 +78,7 @@ class SaferpayNotifyB2BControllerIT {
         var payment = new Payment(
             UUID.randomUUID(),
             ENTITY_A,
+            orderId,
             "P-INTEGRATION123",
             ProductType.BASE_REGISTRATION,
             Amount.chf(100),
@@ -91,6 +95,7 @@ class SaferpayNotifyB2BControllerIT {
         return new Payment(
             UUID.randomUUID(),
             ENTITY_A,
+            orderId,
             referenceId,
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),

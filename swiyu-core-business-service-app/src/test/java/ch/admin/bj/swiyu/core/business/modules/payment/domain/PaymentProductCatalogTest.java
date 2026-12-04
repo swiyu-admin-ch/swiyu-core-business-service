@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
 import java.util.List;
 import org.junit.jupiter.api.Test;

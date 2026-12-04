@@ -2,10 +2,13 @@ package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.admin.bit.jeap.starter.db.config.FlywayMigrationConfiguration;
 import ch.admin.bj.swiyu.core.business.common.persistence.CorePersistenceConfig;
 import ch.admin.bj.swiyu.core.business.test.DataJpaTestConfiguration;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import java.time.Duration;
@@ -19,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -37,27 +41,33 @@ import org.springframework.test.context.ActiveProfiles;
 )
 class PaymentRepositoryTest {
 
+    private static final String REFERENCE_ID = "P-ABC12345";
+
     @Autowired
     TestRepositories repos;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
 
+    private UUID orderOfA;
+    private UUID orderOfB;
+
     @BeforeEach
     void setUp() {
+        repos.truncateTables();
         insertTestBusinessPartners(repos.businessPartner);
-        repos.payment.deleteAll();
+        orderOfA = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(ENTITY_A)).getId();
+        orderOfB = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(ENTITY_B)).getId();
     }
 
     @Test
     void findByReferenceId_existing_returnsPayment() {
-        var payment = createTestPayment("P-ABC12345");
-        repos.payment.saveAndFlush(payment);
+        repos.payment.saveAndFlush(PaymentTestData.pendingPayment(ENTITY_A, orderOfA, REFERENCE_ID));
 
-        var found = repos.payment.findByReferenceId("P-ABC12345");
+        var found = repos.payment.findByReferenceId(REFERENCE_ID);
 
         assertThat(found).isPresent();
-        assertThat(found.get().getReferenceId()).isEqualTo("P-ABC12345");
+        assertThat(found.get().getReferenceId()).isEqualTo(REFERENCE_ID);
     }
 
     @Test
@@ -68,24 +78,35 @@ class PaymentRepositoryTest {
     }
 
     @Test
-    void findByIdAndBusinessPartnerId_matchingPartner_returnsPayment() {
-        var payment = createTestPayment("P-ABC12345");
-        repos.payment.saveAndFlush(payment);
+    void save_unknownOrder_isRejected() {
+        var payment = PaymentTestData.pendingPayment(ENTITY_A, UUID.randomUUID(), REFERENCE_ID);
 
-        var found = repos.payment.findByIdAndBusinessPartnerId(payment.getId(), ENTITY_A);
-
-        assertThat(found).isPresent();
-        assertThat(found.get().getId()).isEqualTo(payment.getId());
+        assertThatThrownBy(() -> repos.payment.saveAndFlush(payment))
+            .isInstanceOf(DataIntegrityViolationException.class)
+            .hasStackTraceContaining("payment_order_id_fk");
     }
 
     @Test
-    void findByIdAndBusinessPartnerId_otherPartner_returnsEmpty() {
-        var payment = createTestPayment("P-ABC12345");
-        repos.payment.saveAndFlush(payment);
+    void save_unknownBusinessPartner_isRejected() {
+        var payment = PaymentTestData.pendingPayment(UUID.randomUUID(), orderOfA, REFERENCE_ID);
 
-        var found = repos.payment.findByIdAndBusinessPartnerId(payment.getId(), ENTITY_B);
+        assertThatThrownBy(() -> repos.payment.saveAndFlush(payment))
+            .isInstanceOf(DataIntegrityViolationException.class)
+            .hasStackTraceContaining("payment_business_partner_id_fk");
+    }
 
-        assertThat(found).isEmpty();
+    @Test
+    void deleteByBusinessPartnerId_keepsThePaymentsOfOtherPartners() {
+        // a failed attempt and a new one: only one PENDING payment per partner and product is allowed
+        var failed = PaymentTestData.pendingPayment(ENTITY_A, orderOfA, "P-AAAAAAA1");
+        failed.markAsFailed();
+        repos.payment.saveAndFlush(failed);
+        repos.payment.saveAndFlush(PaymentTestData.pendingPayment(ENTITY_A, orderOfA, "P-AAAAAAA2"));
+        var paymentOfB = repos.payment.saveAndFlush(PaymentTestData.pendingPayment(ENTITY_B, orderOfB, "P-BBBBBBB1"));
+
+        repos.payment.deleteByBusinessPartnerId(ENTITY_A);
+
+        assertThat(repos.payment.findAll()).extracting(Payment::getId).containsExactly(paymentOfB.getId());
     }
 
     @Test
@@ -149,14 +170,8 @@ class PaymentRepositoryTest {
      * session). Own business partner each, as only one PENDING payment per partner and product is allowed.
      */
     private Payment payment(String referenceId, Duration age, Duration expiresIn, PaymentStatus status) {
-        var payment = new Payment(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            referenceId,
-            ProductType.BASE_REGISTRATION,
-            Amount.chf(15_000),
-            "https://portal.example.local/callback"
-        );
+        var order = OrderTestData.savedOrderOfNewPartner(repos);
+        var payment = PaymentTestData.pendingPayment(order.getBusinessPartnerId(), order.getId(), referenceId);
         if (expiresIn != null) {
             payment.applySaferpayInitialization("token", Instant.now().plus(expiresIn), "https://saferpay/redirect");
         }
@@ -171,16 +186,5 @@ class PaymentRepositoryTest {
             payment.getId()
         );
         return payment;
-    }
-
-    private Payment createTestPayment(String referenceId) {
-        return new Payment(
-            UUID.randomUUID(),
-            ENTITY_A,
-            referenceId,
-            ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType.BASE_REGISTRATION,
-            ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount.chf(15_000),
-            "https://portal.example.local/callback"
-        );
     }
 }

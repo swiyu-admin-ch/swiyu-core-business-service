@@ -26,10 +26,14 @@ import ch.admin.bj.swiyu.core.business.modules.documents.api.PartnerDocumentType
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsClient;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.ProofOfPossession;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustAdditionalDidsSubmission;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.ProtectedVerificationSubmissionTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.VcSchemaSubmissionTestData;
@@ -120,6 +124,8 @@ class OffboardingServiceIT {
     private UUID statusDatastoreId;
     private UUID documentId;
     private String documentStorageKey;
+    private UUID orderId;
+    private UUID paymentId;
 
     @BeforeEach
     void setUp() {
@@ -153,6 +159,8 @@ class OffboardingServiceIT {
         assertThat(repos.vcSchemaSubmission.findAll()).isEmpty();
         assertThat(repos.vqpsSubmission.findAll()).isEmpty();
         assertThat(repos.protectedVerificationSubmission.findAll()).isEmpty();
+        assertThat(repos.payment.findAll()).isEmpty();
+        assertThat(repos.order.findAll()).isEmpty();
 
         // identifier registry DB
         assertThat(identifierDatastoreEntityRepository.findById(identifierDatastoreId)).isEmpty();
@@ -245,6 +253,8 @@ class OffboardingServiceIT {
         assertThat(repos.identifierEntry.findAllByBusinessEntityId(partnerId)).hasSize(1);
         assertThat(repos.statusListEntry.findAllByBusinessEntityId(partnerId)).hasSize(1);
         assertThat(repos.partnerDocuments.findAllByPartnerId(partnerId)).hasSize(1);
+        assertThat(repos.payment.findById(paymentId)).isPresent();
+        assertThat(repos.order.findById(orderId)).isPresent();
         assertThat(identifierDatastoreEntityRepository.findById(identifierDatastoreId)).isPresent();
         assertThat(statusListDatastoreEntityRepository.findById(statusDatastoreId)).isPresent();
         assertThat(
@@ -255,6 +265,22 @@ class OffboardingServiceIT {
         ).isTrue();
         verify(pamsClient, never()).deleteBusinessPartner(any());
         verify(auditPublisher, never()).businessPartnerDeleted(any(), any(), any(), any());
+    }
+
+    @Test
+    void hardDeleteBusinessPartner_keepsTheOrdersAndPaymentsOfOtherPartners() {
+        var otherPartnerId = UUID.randomUUID();
+        repos.businessPartner.saveAndFlush(BusinessEntityTestData.businessPartnerOfTypeBusiness(otherPartnerId));
+        var otherOrder = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(otherPartnerId));
+        var otherPayment = repos.payment.saveAndFlush(
+            PaymentTestData.pendingPayment(otherPartnerId, otherOrder.getId(), "P-0FFB0002")
+        );
+        seedPartnerWithDataEverywhere();
+
+        offboardingService.hardDeleteBusinessPartner(partnerId, TRIGGER);
+
+        assertThat(repos.order.findAll()).extracting(Order::getId).containsExactly(otherOrder.getId());
+        assertThat(repos.payment.findAll()).extracting(Payment::getId).containsExactly(otherPayment.getId());
     }
 
     @Test
@@ -307,6 +333,10 @@ class OffboardingServiceIT {
         repos.protectedVerificationSubmission.saveAndFlush(
             ProtectedVerificationSubmissionTestData.protectedVerificationSubmission(partnerId)
         );
+        orderId = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(partnerId)).getId();
+        paymentId = repos.payment
+            .saveAndFlush(PaymentTestData.pendingPayment(partnerId, orderId, "P-0FFB0001"))
+            .getId();
 
         var document = partnerDocumentService.createTrustOnboardingSubmissionDocument(
             partnerId,

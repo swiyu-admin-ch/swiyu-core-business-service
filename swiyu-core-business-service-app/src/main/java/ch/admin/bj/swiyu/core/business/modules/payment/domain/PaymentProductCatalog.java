@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
 import java.util.EnumMap;
 import java.util.Map;

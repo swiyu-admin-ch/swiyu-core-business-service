@@ -5,7 +5,9 @@ import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.audit.PaymentAuditDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertCommand;
@@ -29,13 +31,11 @@ import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentReferenceId
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentReturnUrlValidator;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.QPayment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.event.TiPaymentChangeNotificationReceivedEventBuilder;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.event.TiPaymentSucceededEventBuilder;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentFinalizationFailedException;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentInitializationFailedException;
-import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentRetryNotAllowedException;
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentChangeNotificationReceivedEvent;
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentSucceededEvent;
 import ch.admin.bj.swiyu.messagetype.ti.common.BeanReferenceMessageKey;
@@ -55,6 +55,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -124,35 +125,10 @@ public class PaymentService {
         var product = PaymentMapper.toProductType(request.product());
         return startPayment(
             request.businessPartnerId(),
+            request.orderId(),
             product,
             Amount.chf(paymentProductCatalog.priceFor(product)),
             request.returnUrl().toString()
-        );
-    }
-
-    /**
-     * Starts a new payment for a payment that failed or was cancelled, so the user can pay again.
-     *
-     * The previous payment is not changed: a retry always creates a new payment, because every attempt
-     * needs its own referenceId (Saferpay orderId) and its own Saferpay token. Product, amount and
-     * currency are copied from the previous payment, and the browser is sent back to the same frontend
-     * page, now with the id of the new payment as last path segment.
-     *
-     * A PENDING payment is refused, because paying it is still possible via its own redirectUrl, and a
-     * SUCCEEDED payment is refused, because it must not be paid twice (409 Conflict).
-     */
-    public PaymentInitializationResponseDto retryPayment(UUID previousPaymentId, UUID businessPartnerId) {
-        // fetch by both ids, so a caller cannot retry a payment of another business partner
-        var previous = paymentRepository
-            .findByIdAndBusinessPartnerId(previousPaymentId, businessPartnerId)
-            .orElseThrow(() -> paymentNotFound(previousPaymentId));
-        ensureRetryable(previous);
-
-        return startPayment(
-            previous.getBusinessPartnerId(),
-            previous.getProduct(),
-            new Amount(previous.getAmount().getValue(), previous.getAmount().getCurrency()),
-            returnUrlWithoutPaymentId(previous)
         );
     }
 
@@ -167,6 +143,9 @@ public class PaymentService {
         var where = new BooleanBuilder();
         if (filter.businessPartnerIds() != null) {
             where.and(payment.businessPartnerId.in(filter.businessPartnerIds()));
+        }
+        if (filter.orderIds() != null) {
+            where.and(payment.orderId.in(filter.orderIds()));
         }
         if (filter.productTypes() != null) {
             where.and(payment.product.in(filter.productTypes().stream().map(PaymentMapper::toProductType).toList()));
@@ -185,6 +164,16 @@ public class PaymentService {
                 )
             )
             .map(PaymentMapper::toPaymentDto);
+    }
+
+    /**
+     * Deletes all payments of the business partner. They reference the orders of the partner, so they
+     * have to be deleted before the orders.
+     */
+    @Transactional
+    public void hardDeleteByPartnerId(UUID businessPartnerId) {
+        log.info("Hard deleting all payments of business partner '{}'", businessPartnerId);
+        paymentRepository.deleteByBusinessPartnerId(businessPartnerId);
     }
 
     /**
@@ -220,13 +209,14 @@ public class PaymentService {
      */
     private Payment createPendingPaymentInTransaction(
         UUID businessPartnerId,
+        UUID orderId,
         ProductType product,
         Amount amount,
         String baseReturnUrl
     ) {
         try {
             return transactionTemplate.execute(status ->
-                createPendingPayment(businessPartnerId, product, amount, baseReturnUrl)
+                createPendingPayment(businessPartnerId, orderId, product, amount, baseReturnUrl)
             );
         } catch (DataIntegrityViolationException e) {
             if (isPendingPaymentIndexViolation(e)) {
@@ -254,6 +244,7 @@ public class PaymentService {
 
     private Payment createPendingPayment(
         UUID businessPartnerId,
+        UUID orderId,
         ProductType product,
         Amount amount,
         String baseReturnUrl
@@ -271,6 +262,7 @@ public class PaymentService {
         var payment = new Payment(
             paymentId,
             businessPartnerId,
+            orderId,
             PaymentReferenceIdGenerator.generate(),
             product,
             amount,
@@ -280,8 +272,7 @@ public class PaymentService {
     }
 
     /**
-     * Starts a new payment in three steps. Shared by the initial payment and the retry, which only differ
-     * in how product, amount and returnUrl are derived.
+     * Starts a new payment in three steps.
      * 1. Save the payment in our database with status PENDING, and finish (commit) that database work.
      *    The stored returnUrl is the given baseReturnUrl with the paymentId appended as path segment.
      * 2. Then call Saferpay to open the payment page for it. The browser comes back to that returnUrl.
@@ -293,11 +284,12 @@ public class PaymentService {
      */
     private PaymentInitializationResponseDto startPayment(
         UUID businessPartnerId,
+        UUID orderId,
         ProductType product,
         Amount amount,
         String baseReturnUrl
     ) {
-        var pending = createPendingPaymentInTransaction(businessPartnerId, product, amount, baseReturnUrl);
+        var pending = createPendingPaymentInTransaction(businessPartnerId, orderId, product, amount, baseReturnUrl);
 
         var result = initializeSaferpayPayment(
             pending.getId(),
@@ -312,43 +304,6 @@ public class PaymentService {
 
         var updated = transactionTemplate.execute(status -> applySaferpayResult(pending.getId(), result));
         return PaymentMapper.toResponseDto(updated);
-    }
-
-    private static void ensureRetryable(Payment previous) {
-        if (previous.getStatus() != PaymentStatus.FAILED) {
-            throw new PaymentRetryNotAllowedException(
-                "Payment '%s' is in status %s and cannot be retried. Only FAILED payments can be retried.".formatted(
-                    previous.getId(),
-                    previous.getStatus()
-                )
-            );
-        }
-    }
-
-    /**
-     * The stored returnUrl of a payment already ends with the id of that payment (see
-     * appendPaymentIdPathSegment). A retry has to end with the id of the new payment instead, so the old
-     * segment is removed before the new one is appended. Query string and fragment are kept, e.g.
-     * ".../payment/{id}?lang=de" becomes ".../payment?lang=de".
-     */
-    private static String returnUrlWithoutPaymentId(Payment previous) {
-        var stored = previous.getReturnUrl();
-        var previousSegment = "/" + previous.getId();
-        var queryStart = stored.indexOf('?');
-        var fragmentStart = stored.indexOf('#');
-        var pathEnd = Math.min(
-            queryStart < 0 ? stored.length() : queryStart,
-            fragmentStart < 0 ? stored.length() : fragmentStart
-        );
-        if (!stored.startsWith(previousSegment, pathEnd - previousSegment.length())) {
-            throw new IllegalStateException(
-                "Return URL '%s' of payment '%s' does not end with the id of that payment.".formatted(
-                    stored,
-                    previous.getId()
-                )
-            );
-        }
-        return stored.substring(0, pathEnd - previousSegment.length()) + stored.substring(pathEnd);
     }
 
     private Payment applySaferpayResult(UUID paymentId, SaferpayInitializeResult result) {
@@ -477,7 +432,12 @@ public class PaymentService {
             return;
         }
 
-        var assertResult = assertPayment(payment);
+        var assertion = assertPayment(payment);
+        if (assertion.isEmpty()) {
+            payment.markAsFailed();
+            return;
+        }
+        var assertResult = assertion.get();
         var transaction = assertResult.transaction();
 
         // Persist the transaction id before Capture, so it survives a later failure.
@@ -524,24 +484,28 @@ public class PaymentService {
     }
 
     /**
-     * Calls Saferpay Assert and returns its result. Any failure persists the payment as FAILED in a new
-     * transaction before throwing, so the state survives the rollback of the surrounding transaction.
+     * Calls Saferpay Assert and returns its result, or empty if the payer never completed the payment. Any
+     * other failure persists the payment as FAILED in a new transaction before throwing, so the state survives
+     * the rollback of the surrounding transaction.
      */
-    private SaferpayAssertResult assertPayment(Payment payment) {
+    private Optional<SaferpayAssertResult> assertPayment(Payment payment) {
         var paymentId = payment.getId();
         var token = payment.getSaferpayToken();
         if (token == null) {
-            log.error("Payment {} has no Saferpay token, cannot finalize", paymentId);
-            markFailedInNewTransaction(paymentId);
-            throw new PaymentFinalizationFailedException(
-                "Payment " + paymentId + " has no Saferpay token, cannot finalize"
-            );
+            // The Saferpay payment page was never opened, so there is nothing to finalize and nobody has to act
+            log.warn("Payment {} has no Saferpay token, marking it as FAILED", paymentId);
+            return Optional.empty();
         }
 
         SaferpayAssertResult assertResult;
         try {
             assertResult = saferpayClient.assertPayment(new SaferpayAssertCommand(token));
         } catch (RuntimeException e) {
+            if (isPaymentNotCompleted(e)) {
+                // e.g. the payer abandoned or cancelled the payment page: expected, nobody has to act
+                log.warn("Saferpay Assert reports payment {} as not completed, marking it as FAILED", paymentId, e);
+                return Optional.empty();
+            }
             log.error("Saferpay Assert failed for payment {}", paymentId, e);
             markFailedInNewTransaction(paymentId);
             throw new PaymentFinalizationFailedException("Saferpay Assert failed for payment " + paymentId, e);
@@ -554,7 +518,7 @@ public class PaymentService {
                 "Saferpay Assert returned no transaction for payment " + paymentId
             );
         }
-        return assertResult;
+        return Optional.of(assertResult);
     }
 
     /** Captures an AUTHORIZED transaction and verifies that Saferpay reports it as CAPTURED. */
@@ -614,6 +578,23 @@ public class PaymentService {
     /** Persists FAILED in its own transaction so it survives a rollback of the surrounding transaction. */
     private void markFailedInNewTransaction(UUID paymentId) {
         transactionTemplateRequiresNew.executeWithoutResult(_ -> markAsFailed(paymentId));
+    }
+
+    /**
+     * Saferpay answers Assert with a client error (4xx) when the transaction failed, e.g. the payer cancelled or
+     * never finished the payment page. 401 and 403 are configuration problems and, like 5xx and an unreachable
+     * Saferpay, stay errors.
+     */
+    private static boolean isPaymentNotCompleted(RuntimeException e) {
+        if (!(e instanceof ExternalSystemException external) || external.getHttpStatusCode() == null) {
+            return false;
+        }
+        var status = external.getHttpStatusCode();
+        return (
+            status.is4xxClientError() &&
+            status.value() != HttpStatus.UNAUTHORIZED.value() &&
+            status.value() != HttpStatus.FORBIDDEN.value()
+        );
     }
 
     /**

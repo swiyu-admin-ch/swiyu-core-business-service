@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.19.3
+
+### Changed
+
+- Fix sonar deprecation issue for payment endpoint which is gonna be removed with EID-7407
+
+## 4.19.2
+
+### Changed
+
+- re-enabled `/api/v2/internal/payment/initiate` so we can test the payment flow. marked as deprecated.
+
+## 4.19.1
+
+### Changed
+
+- Tests only: resolve a Sonar finding in the demo data import test
+
+## 4.19.0
+
+### Added
+
+- Order model and order table; every payment now belongs to an order
+- `provisioned` flag on the business partner; all existing partners are provisioned
+- Filter payments by order (`orderIds`); `orderId` on the payment
+- Offboarding also deletes the payments and orders of the business partner
+
+### Changed
+
+- Demo orders and payments are only created for demo partners without an order, and no longer reset on startup
+
+### Removed
+
+- The order-less payment endpoints `POST /api/v2/internal/payment/initiate` and
+  `POST /api/v2/internal/payment/retry`, and the error code `payment_not_retryable`
+- All existing payments are deleted by the migration, since a payment without an order is no longer valid
+
+### Fixed
+
+- A payment that was never opened at Saferpay or that Saferpay reports as not completed is marked as failed with a
+  warning instead of an error, and the failed state is no longer rolled back
+- The pending demo payment gets a Saferpay session far in the future, so the reconciliation job leaves it pending
+
 ## 4.18.7
 
 ### Changed

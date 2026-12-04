@@ -3,10 +3,10 @@ package ch.admin.bj.swiyu.core.business.modules.payment.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -15,14 +15,13 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 class PaymentMapperTest {
 
-    @Test
-    void toProductType_and_toProductTypeDto_roundTrip() {
-        assertThat(PaymentMapper.toProductType(ProductTypeDto.BASE_REGISTRATION)).isEqualTo(
-            ProductType.BASE_REGISTRATION
-        );
-        assertThat(PaymentMapper.toProductTypeDto(ProductType.BASE_REGISTRATION)).isEqualTo(
-            ProductTypeDto.BASE_REGISTRATION
-        );
+    @ParameterizedTest
+    @EnumSource(ProductTypeDto.class)
+    void toProductType_and_toProductTypeDto_roundTrip(ProductTypeDto dto) {
+        var productType = PaymentMapper.toProductType(dto);
+
+        assertThat(productType.name()).isEqualTo(dto.name());
+        assertThat(PaymentMapper.toProductTypeDto(productType)).isEqualTo(dto);
     }
 
     @Test
@@ -31,6 +30,7 @@ class PaymentMapperTest {
         var payment = new Payment(
             UUID.randomUUID(),
             businessPartnerId,
+            UUID.randomUUID(),
             "P-AAAAAAAA",
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),
@@ -61,6 +61,7 @@ class PaymentMapperTest {
         var payment = new Payment(
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             "P-AAAAAAAA",
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),
@@ -72,6 +73,7 @@ class PaymentMapperTest {
 
         assertThat(dto.id()).isEqualTo(payment.getId());
         assertThat(dto.businessPartnerId()).isEqualTo(payment.getBusinessPartnerId());
+        assertThat(dto.orderId()).isEqualTo(payment.getOrderId());
         assertThat(dto.referenceId()).isEqualTo("P-AAAAAAAA");
         assertThat(dto.status()).isEqualTo(PaymentStatusDto.SUCCEEDED);
         assertThat(dto.product()).isEqualTo(ProductTypeDto.BASE_REGISTRATION);

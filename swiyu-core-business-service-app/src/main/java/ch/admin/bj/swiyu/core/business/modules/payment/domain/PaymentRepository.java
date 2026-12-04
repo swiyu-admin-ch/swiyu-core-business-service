@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, Queryds
      * another business partner's payment by guessing its id.
      */
     Optional<Payment> findByIdAndBusinessPartnerId(UUID id, UUID businessPartnerId);
+
+    void deleteByBusinessPartnerId(UUID businessPartnerId);
 
     /**
      * Ids of the PENDING payments for the reconciliation job, oldest first: their Saferpay session expired

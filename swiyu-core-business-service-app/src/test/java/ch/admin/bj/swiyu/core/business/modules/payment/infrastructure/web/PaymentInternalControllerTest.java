@@ -11,13 +11,14 @@ import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.common.domain.Language;
 import ch.admin.bj.swiyu.core.business.common.exceptions.PaymentReceiptNotAvailableException;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.*;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.AmountDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentFilterDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
 import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentReceiptPdfService;
 import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
 import java.io.OutputStream;
-import java.net.MalformedURLException;
-import java.net.URI;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -41,22 +42,13 @@ class PaymentInternalControllerTest {
     }
 
     @Test
-    void featureDisabled_allEndpointsRefuseAndNeverCallService() throws MalformedURLException {
-        var filter = new PaymentFilterDto(null, null, null);
+    void featureDisabled_allEndpointsRefuseAndNeverCallService() {
+        var filter = new PaymentFilterDto(null, null, null, null);
         var pageable = Pageable.unpaged();
         var paymentId = UUID.randomUUID();
-        var request = new PaymentInitializationRequestDto(
-            UUID.randomUUID(),
-            ProductTypeDto.BASE_REGISTRATION,
-            URI.create("https://portal.example.local/callback").toURL()
-        );
 
         assertThatThrownBy(() -> controller.getPayments(filter, pageable)).isInstanceOf(PaymentDisabledException.class);
         assertThatThrownBy(() -> controller.getPayment(paymentId)).isInstanceOf(PaymentDisabledException.class);
-        var retryRequest = new PaymentRetryRequestDto(paymentId, UUID.randomUUID());
-
-        assertThatThrownBy(() -> controller.initiatePayment(request)).isInstanceOf(PaymentDisabledException.class);
-        assertThatThrownBy(() -> controller.retryPayment(retryRequest)).isInstanceOf(PaymentDisabledException.class);
         var randomUUID = UUID.randomUUID();
         var mockHttpServletResponse = new MockHttpServletResponse();
         assertThatThrownBy(() ->
@@ -104,6 +96,7 @@ class PaymentInternalControllerTest {
         PaymentDto paymentDto = new PaymentDto(
             paymentId,
             businessPartnerId,
+            UUID.randomUUID(),
             "P-A3F8B2C1",
             PaymentStatusDto.PENDING,
             ProductTypeDto.BASE_REGISTRATION,
@@ -138,6 +131,7 @@ class PaymentInternalControllerTest {
         PaymentDto paymentDto = new PaymentDto(
             paymentId,
             businessPartnerId,
+            UUID.randomUUID(),
             "P-A3F8B2C1",
             PaymentStatusDto.SUCCEEDED,
             ProductTypeDto.BASE_REGISTRATION,
@@ -216,6 +210,7 @@ class PaymentInternalControllerTest {
         return new PaymentDto(
             paymentId,
             businessPartnerId,
+            UUID.randomUUID(),
             "P-A3F8B2C1",
             PaymentStatusDto.SUCCEEDED,
             ProductTypeDto.BASE_REGISTRATION,

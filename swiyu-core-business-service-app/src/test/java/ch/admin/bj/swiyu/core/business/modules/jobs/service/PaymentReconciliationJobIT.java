@@ -4,9 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessage;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageRepository;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
@@ -61,7 +60,7 @@ class PaymentReconciliationJobIT {
 
     @BeforeEach
     void setUp() {
-        repos.payment.deleteAllInBatch();
+        repos.truncateTables();
         // the outbox repository needs a transaction
         transactionTemplate.executeWithoutResult(status -> {
             var messages = deferredMessageRepository.findAll();
@@ -126,13 +125,11 @@ class PaymentReconciliationJobIT {
      * Own business partner each, as only one PENDING payment per partner and product is allowed.
      */
     private void pendingPayment(Duration age, Duration expiresIn) {
-        var payment = new Payment(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            "P-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(),
-            ProductType.BASE_REGISTRATION,
-            Amount.chf(15_000),
-            "https://portal.example.local/payment"
+        var order = OrderTestData.savedOrderOfNewPartner(repos);
+        var payment = PaymentTestData.pendingPayment(
+            order.getBusinessPartnerId(),
+            order.getId(),
+            "P-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase()
         );
         payment.applySaferpayInitialization("token", Instant.now().plus(expiresIn), "https://saferpay/redirect");
         repos.payment.saveAndFlush(payment);

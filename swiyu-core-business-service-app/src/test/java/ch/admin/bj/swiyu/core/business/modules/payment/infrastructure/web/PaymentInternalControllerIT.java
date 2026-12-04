@@ -2,39 +2,33 @@ package ch.admin.bj.swiyu.core.business.modules.payment.infrastructure.web;
 
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
-import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
-import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializePaymentCommand;
-import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentRetryRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
-import java.net.MalformedURLException;
-import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -54,9 +48,7 @@ import tools.jackson.databind.ObjectMapper;
 )
 class PaymentInternalControllerIT {
 
-    private static final String INITIATE_URL = "/api/v2/internal/payment/initiate";
     private static final String PAYMENT_URL = "/api/v2/internal/payment";
-    private static final String RETRY_URL = "/api/v2/internal/payment/retry";
     private static final String WRITE_ROLE = "ti_@payment_#write";
     private static final String READ_ROLE = "ti_@payment_#read";
     private static final String RECEIPT_URL_BASE = "/api/v2/internal/payment/business-partner";
@@ -76,117 +68,20 @@ class PaymentInternalControllerIT {
     @MockitoBean
     SaferpayClient saferpayClient;
 
+    /** One open base registration order per partner; the unique index allows no second one. */
+    private final Map<UUID, UUID> orderIdByPartner = new HashMap<>();
+
     @BeforeEach
     void setUp() {
         repos.truncateTables();
         insertTestBusinessPartners(repos.businessPartner);
-        repos.payment.deleteAll();
-        when(saferpayClient.initialize(any())).thenReturn(
-            new SaferpayInitializeResult(
-                "mock-token",
-                "https://saferpay.example/redirect/abc",
-                Instant.now().plusSeconds(600)
-            )
-        );
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void initiatePayment_authorized_thenCreatedAndPersisted() throws Exception {
-        var response = mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(INITIATE_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        objectMapper.writeValueAsString(request(ENTITY_A, "https://portal.example.local/callback"))
-                    )
-            )
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.businessPartnerId").value(ENTITY_A.toString()))
-            .andExpect(jsonPath("$.redirectUrl").value("https://saferpay.example/redirect/abc"))
-            .andReturn();
-
-        var paymentId = UUID.fromString(
-            objectMapper.readTree(response.getResponse().getContentAsString()).get("paymentId").asString()
-        );
-        var payment = repos.payment.findById(paymentId).orElseThrow();
-        assertThat(payment.getReferenceId()).matches("^P-[0-9A-F]{8}$");
-        assertThat(payment.getSaferpayToken()).isEqualTo("mock-token");
-        assertThat(payment.getSaferpayRedirectUrl()).isEqualTo("https://saferpay.example/redirect/abc");
-        assertThat(payment.getSaferpayExpiration()).isNotNull();
-    }
-
-    @Test
-    @WithExtendedJeapAuthenticationToken(bpRoles = ENTITY_A_S + "=" + WRITE_ROLE)
-    void initiatePayment_roleForOwnPartner_thenCreated() throws Exception {
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(INITIATE_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        objectMapper.writeValueAsString(request(ENTITY_A, "https://portal.example.local/callback"))
-                    )
-            )
-            .andExpect(status().isCreated());
-    }
-
-    @Test
-    @WithExtendedJeapAuthenticationToken(bpRoles = ENTITY_B_S + "=" + WRITE_ROLE)
-    void initiatePayment_roleForOtherPartner_thenForbidden() throws Exception {
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(INITIATE_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        objectMapper.writeValueAsString(request(ENTITY_A, "https://portal.example.local/callback"))
-                    )
-            )
-            .andExpect(status().isForbidden());
-
-        assertThat(repos.payment.findAll()).isEmpty();
-    }
-
-    @Test
-    @WithJeapAuthenticationToken
-    void initiatePayment_missingRole_thenForbidden() throws Exception {
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(INITIATE_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        objectMapper.writeValueAsString(request(ENTITY_A, "https://portal.example.local/callback"))
-                    )
-            )
-            .andExpect(status().isForbidden());
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void initiatePayment_returnUrlNotAllowed_thenBadRequest() throws Exception {
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(INITIATE_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(request(ENTITY_A, "https://evil.example.com/callback")))
-            )
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errorCode").value("payment_return_url_not_allowed"));
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void initiatePayment_pendingPaymentAlreadyExists_thenBadRequest() throws Exception {
-        var content = objectMapper.writeValueAsString(request(ENTITY_A, "https://portal.example.local/callback"));
-        mockMvc
-            .perform(MockMvcRequestBuilders.post(INITIATE_URL).contentType(MediaType.APPLICATION_JSON).content(content))
-            .andExpect(status().isCreated());
-
-        mockMvc
-            .perform(MockMvcRequestBuilders.post(INITIATE_URL).contentType(MediaType.APPLICATION_JSON).content(content))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errorCode").value("payment_already_pending"));
-
-        assertThat(repos.payment.findAll()).hasSize(1);
+        orderIdByPartner.clear();
+        for (var partnerId : List.of(ENTITY_A, ENTITY_B)) {
+            orderIdByPartner.put(
+                partnerId,
+                repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(partnerId)).getId()
+            );
+        }
     }
 
     @Test
@@ -199,6 +94,7 @@ class PaymentInternalControllerIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(payment.getId().toString()))
             .andExpect(jsonPath("$.businessPartnerId").value(ENTITY_A.toString()))
+            .andExpect(jsonPath("$.orderId").value(orderIdByPartner.get(ENTITY_A).toString()))
             .andExpect(jsonPath("$.referenceId").value("P-00000001"))
             .andExpect(jsonPath("$.status").value("PENDING"))
             .andExpect(jsonPath("$.product").value("BASE_REGISTRATION"))
@@ -283,6 +179,22 @@ class PaymentInternalControllerIT {
 
     @Test
     @WithJeapAuthenticationToken(userRoles = READ_ROLE)
+    void getPayments_filterByOrder_thenOnlyPaymentsOfThatOrder() throws Exception {
+        var first = savePayment(ENTITY_A, "P-00000001");
+        first.markAsFailed();
+        repos.payment.saveAndFlush(first);
+        var second = savePayment(ENTITY_A, "P-00000002");
+        savePayment(ENTITY_B, "P-00000003");
+
+        var page = getPayments(PAYMENT_URL + "?orderIds=" + orderIdByPartner.get(ENTITY_A));
+
+        assertThat(page.getContent())
+            .extracting(PaymentDto::id)
+            .containsExactlyInAnyOrder(first.getId(), second.getId());
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(userRoles = READ_ROLE)
     void getPayments_filterByStatus_thenOnlyMatching() throws Exception {
         var failed = savePayment(ENTITY_A, "P-00000001");
         failed.markAsFailed();
@@ -343,6 +255,7 @@ class PaymentInternalControllerIT {
             new Payment(
                 id,
                 businessPartnerId,
+                orderIdByPartner.get(businessPartnerId),
                 referenceId,
                 ProductType.BASE_REGISTRATION,
                 Amount.chf(15_000),
@@ -351,178 +264,7 @@ class PaymentInternalControllerIT {
         );
     }
 
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_failedPayment_thenCreatedAndNewPaymentStored() throws Exception {
-        var previous = failedPayment(ENTITY_A, "P-00000001");
-
-        var response = mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.businessPartnerId").value(ENTITY_A.toString()))
-            .andExpect(jsonPath("$.redirectUrl").value("https://saferpay.example/redirect/abc"))
-            .andReturn();
-
-        var newPaymentId = UUID.fromString(
-            objectMapper.readTree(response.getResponse().getContentAsString()).get("paymentId").asString()
-        );
-        assertThat(newPaymentId).isNotEqualTo(previous.getId());
-        var created = repos.payment.findById(newPaymentId).orElseThrow();
-        assertThat(created.getStatus()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(created.getBusinessPartnerId()).isEqualTo(ENTITY_A);
-        assertThat(created.getProduct()).isEqualTo(ProductType.BASE_REGISTRATION);
-        assertThat(created.getAmount().getValue()).isEqualTo(previous.getAmount().getValue());
-        assertThat(created.getReferenceId()).matches("^P-[0-9A-F]{8}$").isNotEqualTo(previous.getReferenceId());
-        assertThat(created.getReturnUrl()).isEqualTo("https://portal.example.local/callback/" + newPaymentId);
-        assertThat(created.getSaferpayToken()).isEqualTo("mock-token");
-        assertThat(repos.payment.findAll()).hasSize(2);
-
-        var commandCaptor = ArgumentCaptor.forClass(SaferpayInitializePaymentCommand.class);
-        verify(saferpayClient).initialize(commandCaptor.capture());
-        assertThat(commandCaptor.getValue().orderId()).isEqualTo(created.getReferenceId());
-        assertThat(commandCaptor.getValue().returnUrl()).isEqualTo(created.getReturnUrl());
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_pendingPayment_thenConflict() throws Exception {
-        var previous = savePayment(ENTITY_A, "P-00000003");
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.errorCode").value("payment_not_retryable"));
-
-        assertThat(repos.payment.findAll()).hasSize(1);
-        verify(saferpayClient, never()).initialize(any());
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_succeededPayment_thenConflict() throws Exception {
-        var previous = savePayment(ENTITY_A, "P-00000004");
-        previous.markAsSucceeded("txn-123", Instant.now(), "VISA", "Cardholder", true);
-        repos.payment.saveAndFlush(previous);
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.errorCode").value("payment_not_retryable"));
-
-        assertThat(repos.payment.findAll()).hasSize(1);
-        verify(saferpayClient, never()).initialize(any());
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_unknownPayment_thenNotFound() throws Exception {
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(UUID.randomUUID(), ENTITY_A)))
-            )
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.errorCode").value("resource_not_found"));
-    }
-
-    @Test
-    @WithExtendedJeapAuthenticationToken(bpRoles = ENTITY_B_S + "=" + WRITE_ROLE)
-    void retryPayment_paymentOfOtherPartner_thenNotFound() throws Exception {
-        var previous = failedPayment(ENTITY_A, "P-00000005");
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_B)))
-            )
-            .andExpect(status().isNotFound());
-
-        assertThat(repos.payment.findAll()).hasSize(1);
-    }
-
-    @Test
-    @WithExtendedJeapAuthenticationToken(bpRoles = ENTITY_B_S + "=" + WRITE_ROLE)
-    void retryPayment_roleForOtherPartner_thenForbidden() throws Exception {
-        var previous = failedPayment(ENTITY_A, "P-00000006");
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isForbidden());
-
-        assertThat(repos.payment.findAll()).hasSize(1);
-    }
-
-    @Test
-    @WithJeapAuthenticationToken
-    void retryPayment_missingRole_thenForbidden() throws Exception {
-        var previous = failedPayment(ENTITY_A, "P-00000007");
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isForbidden());
-    }
-
-    @Test
-    @WithJeapAuthenticationToken(userRoles = WRITE_ROLE)
-    void retryPayment_pendingPaymentForProductExists_thenBadRequest() throws Exception {
-        // the previous payment failed, but the user already started a new one for the same product
-        var previous = failedPayment(ENTITY_A, "P-00000008");
-        savePayment(ENTITY_A, "P-00000009");
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.post(RETRY_URL)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(retryRequest(previous.getId(), ENTITY_A)))
-            )
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errorCode").value("payment_already_pending"));
-
-        verify(saferpayClient, never()).initialize(any());
-    }
-
-    private Payment failedPayment(UUID businessPartnerId, String referenceId) {
-        var previous = savePayment(businessPartnerId, referenceId);
-        previous.markAsFailed();
-        return repos.payment.saveAndFlush(previous);
-    }
-
-    private PaymentRetryRequestDto retryRequest(UUID previousPaymentId, UUID businessPartnerId) {
-        return new PaymentRetryRequestDto(previousPaymentId, businessPartnerId);
-    }
-
     // ===== Receipt Tests =====
-
-    private PaymentInitializationRequestDto request(UUID businessPartnerId, String returnUrl)
-        throws MalformedURLException {
-        return new PaymentInitializationRequestDto(
-            businessPartnerId,
-            ProductTypeDto.BASE_REGISTRATION,
-            URI.create(returnUrl).toURL()
-        );
-    }
 
     @Test
     @WithJeapAuthenticationToken(userRoles = READ_ROLE)
@@ -714,6 +456,7 @@ class PaymentInternalControllerIT {
         var payment = new Payment(
             id,
             businessPartnerId,
+            orderIdByPartner.get(businessPartnerId),
             referenceId,
             ProductType.BASE_REGISTRATION,
             Amount.chf(15_000),

@@ -6,12 +6,7 @@ import ch.admin.bj.swiyu.core.business.common.exceptions.PaymentReceiptNotAvaila
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
 import ch.admin.bj.swiyu.core.business.common.service.mapper.LanguageMapper;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentFilterDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationResponseDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentRetryRequestDto;
-import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.*;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
 import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentReceiptPdfService;
 import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
@@ -38,14 +33,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RequiredArgsConstructor
 @RestController
@@ -57,6 +45,35 @@ class PaymentInternalController {
     private final PaymentReceiptPdfService paymentReceiptPdfService;
     private final AuthSupport authSupport;
     private final FunctionalityProperties functionalityProperties;
+
+    /**
+     * Initiates a payment. Will be removed with EID-7407. Only for testing purposes.
+     *
+     * @deprecated New `Order` endpoints will be used in the future.
+     */
+    @Deprecated(since = "4.19.1", forRemoval = true)
+    @PostMapping("/initiate")
+    @PreAuthorize("hasRoleForPartner('payment','write', #request.businessPartnerId().toString())")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Initiate a payment for a product via Saferpay.")
+    @ApiResponse(responseCode = "201", description = "Payment initiated.")
+    @ApiResponse(
+        responseCode = "400",
+        description = "Business validation failed. Possible error codes: DATA_INVALID, PAYMENT_ALREADY_PENDING, PAYMENT_DISABLED, PAYMENT_RETURN_URL_NOT_ALLOWED, BUSINESS_DATA_INTEGRITY_VIOLATION.",
+        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
+    )
+    @ApiResponse(
+        responseCode = "403",
+        description = "Not authorized.",
+        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
+    )
+    @SuppressWarnings("java:S1133") // tracked for removal in EID-7407, kept for testing purposes until then
+    public PaymentInitializationResponseDto initiatePayment(
+        @Valid @RequestBody PaymentInitializationRequestDto request
+    ) {
+        ensurePaymentEnabled();
+        return paymentService.initiatePayment(request);
+    }
 
     @GetMapping
     @PreAuthorize("hasRole('payment','read')")
@@ -166,61 +183,6 @@ class PaymentInternalController {
             LanguageMapper.fromLanguageTag(locale),
             response.getOutputStream()
         );
-    }
-
-    @PostMapping("/initiate")
-    @PreAuthorize("hasRoleForPartner('payment','write', #request.businessPartnerId().toString())")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Initiate a payment for a product via Saferpay.")
-    @ApiResponse(responseCode = "201", description = "Payment initiated.")
-    @ApiResponse(
-        responseCode = "400",
-        description = "Business validation failed. Possible error codes: DATA_INVALID, PAYMENT_ALREADY_PENDING, PAYMENT_DISABLED, PAYMENT_RETURN_URL_NOT_ALLOWED, BUSINESS_DATA_INTEGRITY_VIOLATION.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    @ApiResponse(
-        responseCode = "403",
-        description = "Not authorized.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    public PaymentInitializationResponseDto initiatePayment(
-        @Valid @RequestBody PaymentInitializationRequestDto request
-    ) {
-        ensurePaymentEnabled();
-        return paymentService.initiatePayment(request);
-    }
-
-    @PostMapping("/retry")
-    @PreAuthorize("hasRoleForPartner('payment','write', #request.businessPartnerId().toString())")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(
-        summary = "Retry a failed or cancelled payment.",
-        description = "Creates a new payment with the same product and amount as the previous one and returns the URL of a new Saferpay payment page."
-    )
-    @ApiResponse(responseCode = "201", description = "Retry started, a new payment has been created.")
-    @ApiResponse(
-        responseCode = "400",
-        description = "Business validation failed. Possible error codes: DATA_INVALID, PAYMENT_ALREADY_PENDING, PAYMENT_DISABLED, BUSINESS_DATA_INTEGRITY_VIOLATION.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    @ApiResponse(
-        responseCode = "403",
-        description = "Not authorized.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    @ApiResponse(
-        responseCode = "404",
-        description = "No payment with this id exists for the business partner. Possible error codes: RESOURCE_NOT_FOUND.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    @ApiResponse(
-        responseCode = "409",
-        description = "The payment is not FAILED, so it cannot be retried. Possible error codes: PAYMENT_NOT_RETRYABLE.",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorDto.class))
-    )
-    public PaymentInitializationResponseDto retryPayment(@Valid @RequestBody PaymentRetryRequestDto request) {
-        ensurePaymentEnabled();
-        return paymentService.retryPayment(request.previousPaymentId(), request.businessPartnerId());
     }
 
     private void ensurePaymentEnabled() {

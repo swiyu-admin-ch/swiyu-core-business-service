@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.service;
 
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.AmountDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationResponseDto;
@@ -8,7 +9,6 @@ import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -29,6 +29,7 @@ public class PaymentMapper {
         return new PaymentDto(
             payment.getId(),
             payment.getBusinessPartnerId(),
+            payment.getOrderId(),
             payment.getReferenceId(),
             toPaymentStatusDto(payment.getStatus()),
             toProductTypeDto(payment.getProduct()),
@@ -63,12 +64,16 @@ public class PaymentMapper {
     public static ProductType toProductType(ProductTypeDto dto) {
         return switch (dto) {
             case BASE_REGISTRATION -> ProductType.BASE_REGISTRATION;
+            case ADDITIONAL_DID -> ProductType.ADDITIONAL_DID;
+            case TRUST_REGISTRATION -> ProductType.TRUST_REGISTRATION;
         };
     }
 
     public static ProductTypeDto toProductTypeDto(ProductType type) {
         return switch (type) {
             case BASE_REGISTRATION -> ProductTypeDto.BASE_REGISTRATION;
+            case ADDITIONAL_DID -> ProductTypeDto.ADDITIONAL_DID;
+            case TRUST_REGISTRATION -> ProductTypeDto.TRUST_REGISTRATION;
         };
     }
 

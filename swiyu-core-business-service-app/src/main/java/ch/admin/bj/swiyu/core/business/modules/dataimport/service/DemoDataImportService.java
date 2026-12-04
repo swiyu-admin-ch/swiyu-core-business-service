@@ -6,8 +6,10 @@ import static org.springframework.util.StringUtils.hasText;
 import ch.admin.bj.swiyu.core.business.common.domain.Address;
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
 import ch.admin.bj.swiyu.core.business.common.domain.Contact;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoData;
+import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoOrderData;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoPaymentData;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.MockMultipartFile;
 import ch.admin.bj.swiyu.core.business.modules.documents.api.PartnerDocumentTypeDto;
@@ -20,13 +22,13 @@ import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessEntity;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerRepository;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsClient;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerIdentityService;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentProductCatalog;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDocumentUploadRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.protectedverification.ProtectedVerificationSubmission;
@@ -36,6 +38,7 @@ import ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityUpdatedPayload;
 import ch.admin.bj.swiyu.registry.identifier.domain.DatastoreStatus;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntity;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -57,6 +60,8 @@ import tools.jackson.databind.node.JsonNodeFactory;
 @Slf4j
 public class DemoDataImportService {
 
+    private static final Duration DEMO_SESSION_VALIDITY = Duration.ofDays(365);
+
     private final BusinessPartnerRepository businessEntityRepository;
     private final BusinessPartnerIdentityService businessPartnerIdentityService;
     private final IdentifierEntryRepository identifierEntryRepository;
@@ -68,6 +73,7 @@ public class DemoDataImportService {
     private final PartnerDocumentService partnerDocumentService;
     private final PamsClient pamsClient;
     private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
     private final PaymentProductCatalog paymentProductCatalog;
     private final PaymentProperties paymentProperties;
 
@@ -247,56 +253,63 @@ public class DemoDataImportService {
         );
     }
 
+    /**
+     * Only for demo partners without any order. Existing orders and payments are never changed, as testers may
+     * have created or continued them.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void deleteDemoPayments() {
-        // only the demo ids: payments initiated by testers for a demo partner are real records and must survive
-        paymentRepository.deleteAllById(DemoPaymentData.ids());
+    public void generateOrdersAndPayments() {
+        log.debug("Importing demo orders and payments...");
+        for (var demoOrder : DemoOrderData.ORDERS) {
+            if (!orderRepository.existsByBusinessPartnerId(demoOrder.businessPartnerId())) {
+                generateOrder(demoOrder);
+                DemoPaymentData.PAYMENTS.stream()
+                    .filter(demoPayment -> demoPayment.order().equals(demoOrder))
+                    .forEach(this::generatePayment);
+            }
+        }
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void generatePayments() {
-        log.debug("Importing demo payments...");
+    private void generateOrder(DemoOrderData.DemoOrder demoOrder) {
+        var order = new Order(demoOrder.id(), demoOrder.businessPartnerId(), ProductType.BASE_REGISTRATION);
+        if (demoOrder.settled()) {
+            order.settlePaid();
+        }
+        orderRepository.saveAndFlush(order);
+    }
+
+    private void generatePayment(DemoPaymentData.DemoPayment demoPayment) {
         var returnOrigin = paymentProperties
             .allowedReturnOrigins()
             .stream()
             .findFirst()
             .orElse(DemoPaymentData.FALLBACK_RETURN_ORIGIN);
-        for (var demoPayment : DemoPaymentData.PAYMENTS) {
-            if (
-                demoPayment.status() == DemoPaymentData.DemoPayment.DemoPaymentStatus.PENDING &&
-                paymentRepository.existsByBusinessPartnerIdAndProductAndStatus(
-                    demoPayment.businessPartnerId(),
-                    ProductType.BASE_REGISTRATION,
-                    PaymentStatus.PENDING
-                )
-            ) {
-                // a payment initiated by a tester is still pending; a second one would violate the unique index
-                log.debug("Skipping demo payment {}: business partner already has a pending payment", demoPayment.id());
-                continue;
-            }
-            var payment = new Payment(
-                demoPayment.id(),
-                demoPayment.businessPartnerId(),
-                demoPayment.referenceId(),
-                ProductType.BASE_REGISTRATION,
-                Amount.chf(paymentProductCatalog.priceFor(ProductType.BASE_REGISTRATION)),
-                DemoPaymentData.returnUrl(returnOrigin, demoPayment.id())
+        var payment = new Payment(
+            demoPayment.id(),
+            demoPayment.businessPartnerId(),
+            demoPayment.order().id(),
+            demoPayment.referenceId(),
+            ProductType.BASE_REGISTRATION,
+            Amount.chf(paymentProductCatalog.priceFor(ProductType.BASE_REGISTRATION)),
+            DemoPaymentData.returnUrl(returnOrigin, demoPayment.id())
+        );
+        switch (demoPayment.status()) {
+            case FAILED -> payment.markAsFailed();
+            case SUCCEEDED -> payment.markAsSucceeded(
+                "DEMO-TX-" + demoPayment.id(), // demo transaction ID
+                demoPayment.payedAt(),
+                "DEMO", // demo payment method
+                "Demo Cardholder", // demo holder name
+                true // demo liability shift
             );
-            switch (demoPayment.status()) {
-                case FAILED -> payment.markAsFailed();
-                case SUCCEEDED -> payment.markAsSucceeded(
-                    "DEMO-TX-" + demoPayment.id(), // demo transaction ID
-                    demoPayment.payedAt(),
-                    "DEMO", // demo payment method
-                    "Demo Cardholder", // demo holder name
-                    true // demo liability shift
-                );
-                case PENDING -> {
-                    // Nothing to do, that's the status right after construction
-                }
-            }
-            paymentRepository.saveAndFlush(payment);
+            // a session far in the future keeps the reconciliation job away, so the demo payment stays PENDING
+            case PENDING -> payment.applySaferpayInitialization(
+                "DEMO-TOKEN-" + demoPayment.id(),
+                Instant.now().plus(DEMO_SESSION_VALIDITY),
+                null
+            );
         }
+        paymentRepository.saveAndFlush(payment);
     }
 
     private TrustOnboardingSubmission generateTrustOnboardingSubmission(

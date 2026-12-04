@@ -22,6 +22,7 @@ component "Trust" as trust #E0F7FA
 component "DataImport" as dataimport #F5F5F5
 component "Offboarding" as offboarding #EDE7F6
 component "Payment" as payment #FFF9C4
+component "Order" as order #DCEDC8
 
 ' ========================
 ' DEPENDENCIES
@@ -41,6 +42,7 @@ dataimport --> identifier
 dataimport --> management
 dataimport --> trust
 dataimport --> payment
+dataimport --> order
 
 jobs --> documents
 jobs --> trust
@@ -53,6 +55,8 @@ offboarding --> status
 offboarding --> identifier
 offboarding --> documents
 offboarding --> trust
+offboarding --> payment
+offboarding --> order
 
 payment --> management
 

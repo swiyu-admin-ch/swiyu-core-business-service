@@ -77,6 +77,12 @@ public class BusinessEntity {
     @NotNull
     private boolean payedForTrustVerification;
 
+    /**
+     * Whether the partner may act productively. Every partner created so far is created provisioned.
+     */
+    @NotNull
+    private boolean provisioned = true;
+
     @Embedded
     private Address address;
 
@@ -258,6 +264,7 @@ public class BusinessEntity {
         this.payedForDidSlots = source.payedForDidSlots;
         this.payedForTrustVerification = source.payedForTrustVerification;
         this.hardDeleteAllowed = source.hardDeleteAllowed;
+        this.provisioned = source.provisioned;
         applyGovernmentalHardDeleteGuard();
     }
 

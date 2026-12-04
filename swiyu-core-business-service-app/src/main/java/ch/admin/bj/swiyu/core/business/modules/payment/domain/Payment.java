@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
 import ch.admin.bj.swiyu.core.business.common.domain.AuditMetadata;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -39,6 +40,10 @@ public class Payment {
 
     @NotNull
     private UUID businessPartnerId;
+
+    /** The order this payment pays for. An order can have several payments, e.g. after a failed one. */
+    @NotNull
+    private UUID orderId;
 
     /**
      * Human-readable id of the payment, e.g. "P-A3F8B2C1", created by PaymentReferenceIdGenerator.
@@ -110,6 +115,7 @@ public class Payment {
     public Payment(
         UUID paymentId,
         UUID businessPartnerId,
+        UUID orderId,
         String referenceId,
         ProductType product,
         Amount amount,
@@ -117,6 +123,7 @@ public class Payment {
     ) {
         this.id = paymentId;
         this.businessPartnerId = businessPartnerId;
+        this.orderId = orderId;
         this.referenceId = referenceId;
         this.product = product;
         this.amount = amount;

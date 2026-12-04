@@ -9,10 +9,14 @@ import static org.mockito.Mockito.*;
 import ch.admin.bj.swiyu.core.business.common.api.AddressDto;
 import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
 import ch.admin.bj.swiyu.core.business.common.domain.Language;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerDto;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
-import ch.admin.bj.swiyu.core.business.modules.payment.domain.*;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptData;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptPdfGenerator;
 import java.io.ByteArrayOutputStream;
@@ -239,6 +243,7 @@ class PaymentReceiptPdfServiceTest {
         Payment payment = new Payment(
             paymentId,
             businessPartnerId,
+            UUID.randomUUID(),
             "P-A3F8B2C1",
             product,
             Amount.chf(15000L), // 150.00 CHF in minor units (rappen)

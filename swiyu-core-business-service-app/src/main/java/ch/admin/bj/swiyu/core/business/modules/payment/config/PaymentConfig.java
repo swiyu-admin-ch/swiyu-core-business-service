@@ -134,7 +134,7 @@ public class PaymentConfig {
         var apiClient = new ApiClient(saferpayRestClient);
         var baseUrl = paymentProperties.saferpay().baseUrl();
         if (baseUrl != null && StringUtils.hasText(baseUrl.toString())) {
-            apiClient.setBasePath(baseUrl.toString().replaceAll("/+$", ""));
+            apiClient.setBasePath(StringUtils.trimTrailingCharacter(baseUrl.toString(), '/'));
         }
         return apiClient;
     }

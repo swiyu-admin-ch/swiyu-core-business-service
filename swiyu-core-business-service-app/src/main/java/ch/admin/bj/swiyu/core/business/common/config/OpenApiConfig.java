@@ -73,7 +73,7 @@ public class OpenApiConfig {
     public GroupedOpenApi identifier() {
         return GroupedOpenApi.builder()
             .group("B2B_IDENTIFIER")
-            .pathsToMatch("/api/*/identifier/**")
+            .pathsToMatch("/api/*/identifier/**", "/ping")
             .packagesToScan(API_PACKAGE_NAME)
             .addOpenApiCustomizer(openApi ->
                 openApi.info(
@@ -91,7 +91,7 @@ public class OpenApiConfig {
     public GroupedOpenApi status() {
         return GroupedOpenApi.builder()
             .group("B2B_STATUS")
-            .pathsToMatch("/api/*/status/**")
+            .pathsToMatch("/api/*/status/**", "/ping")
             .packagesToScan(API_PACKAGE_NAME)
             .addOpenApiCustomizer(openApi ->
                 openApi.info(
@@ -109,7 +109,7 @@ public class OpenApiConfig {
     public GroupedOpenApi trust() {
         return GroupedOpenApi.builder()
             .group("B2B_TRUST")
-            .pathsToMatch("/api/*/trust/**")
+            .pathsToMatch("/api/*/trust/**", "/ping")
             .packagesToScan(API_PACKAGE_NAME)
             .addOpenApiCustomizer(openApi ->
                 openApi.info(
@@ -127,7 +127,7 @@ public class OpenApiConfig {
     public GroupedOpenApi saferPay() {
         return GroupedOpenApi.builder()
             .group("B2B_PAYMENT")
-            .pathsToMatch("/api/*/saferpay/**")
+            .pathsToMatch("/api/*/saferpay/**", "/ping")
             .packagesToScan(API_PACKAGE_NAME)
             .addOpenApiCustomizer(openApi ->
                 openApi.info(

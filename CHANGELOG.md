@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.20.1
+
+### Changed
+
+- Upgrade the jEAP Spring Boot parent from 41.45.1 to 42.0.0
+- Remove the postgresql 42.7.15 override: the parent now manages 42.7.15
+- Keep the commons-codec 1.23.0 override: the parent (via Spring Boot 4.2.0) still manages 1.22.1
+- Re-scan the dependency trees and the container image with Snyk: no open high or critical findings. The
+  unfixed jaxb-core XXE finding SNYK-JAVA-ORGGLASSFISHJAXB-20883142 stays ignored until 2027-01-16
+
+## 4.20.0
+
+### Added
+
+- add a public `/ping` endpoint that answers with HTTP 200 and an empty body (IF-009.005), expose it in all
+  B2B OpenAPI groups and allow unauthenticated access for the external health monitoring
+
 ## 4.19.3
 
 ### Changed

@@ -41,6 +41,24 @@ public class WebSecurityConfig {
         return http.build();
     }
 
+    /**
+     * Public SecurityFilterChain for the ping endpoint used by the external health monitoring.
+     * <p>
+     * It is intentionally left unsecured (no authentication required) and is only reachable
+     * through the API Gateway, which publishes it on the identifier api domain.
+     * </p>
+     * <p>
+     * Without this chain the default jEAP security filter chain would deny the request with a 401
+     * because it requires full authentication on every path except the error dispatch.
+     * </p>
+     */
+    @Bean
+    @Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+    SecurityFilterChain pingFilterChain(HttpSecurity http) {
+        http.securityMatcher("/ping").authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+        return http.build();
+    }
+
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();

@@ -52,4 +52,12 @@ class OpenApiConfigTest {
         GroupedOpenApi group = openApiConfig.identifier();
         assertThat(group.getGroup()).isEqualTo("B2B_IDENTIFIER");
     }
+
+    @Test
+    void testB2bGroupsContainPingEndpoint() {
+        assertThat(openApiConfig.identifier().getPathsToMatch()).contains("/ping");
+        assertThat(openApiConfig.status().getPathsToMatch()).contains("/ping");
+        assertThat(openApiConfig.trust().getPathsToMatch()).contains("/ping");
+        assertThat(openApiConfig.saferPay().getPathsToMatch()).contains("/ping");
+    }
 }

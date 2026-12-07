@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.19.3-SNAPSHOT</version>
+    <version>4.20.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -14,17 +14,13 @@
             from the dependencyManagement section
          -->
         <!-- see https://github.com/jeap-admin-ch/jeap-spring-boot-parent/blob/main/CHANGELOG.md -->
-        <version>41.45.1</version>
+        <version>42.0.0</version>
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
 
     <properties>
         <java.version>25</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
-        <!-- CVE override: the parent chain manages postgresql 42.7.14, 42.7.15 fixes the
-             SQL injection and failing-open findings (SNYK-JAVA-ORGPOSTGRESQL-22911540,
-             -22922528, -22928030, -22946104, -22953403, -22957226, -22957227). -->
-        <postgresql.version>42.7.15</postgresql.version>
         <archunit-junit5.version>1.5.1</archunit-junit5.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
         <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>

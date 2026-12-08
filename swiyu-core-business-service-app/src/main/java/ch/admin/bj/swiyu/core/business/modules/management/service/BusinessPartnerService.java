@@ -620,6 +620,15 @@ public class BusinessPartnerService {
         return GOVERNMENTAL_INSTITUTION.equals(partnerType);
     }
 
+    /** Whether the partner may act productively, i.e. its base registration is provisioned. */
+    @Transactional(readOnly = true)
+    public boolean isProvisioned(UUID partnerId) {
+        return businessPartnerRepository
+            .findById(partnerId)
+            .map(BusinessEntity::isProvisioned)
+            .orElseThrow(throwNotFoundException(partnerId));
+    }
+
     @Transactional(readOnly = true)
     public boolean isTrusted(UUID partnerId) {
         if (partnerId == null) {

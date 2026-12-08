@@ -1,4 +1,4 @@
-package ch.admin.bj.swiyu.core.business.modules.trust.domain.event;
+package ch.admin.bj.swiyu.core.business.common.messaging;
 
 import lombok.experimental.UtilityClass;
 

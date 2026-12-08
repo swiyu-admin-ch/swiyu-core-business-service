@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.20.1-SNAPSHOT</version>
+    <version>4.21.4-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -14,7 +14,7 @@
             from the dependencyManagement section
          -->
         <!-- see https://github.com/jeap-admin-ch/jeap-spring-boot-parent/blob/main/CHANGELOG.md -->
-        <version>42.0.0</version>
+        <version>42.2.0</version>
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
 
@@ -68,7 +68,13 @@
             </dependency>
 
             <!-- CVE-OVERRIDES Start -->
-            <!-- The jEAP parent 41.45.1 still manages commons-codec 1.22.1, which is affected by
+            <!-- Override classgraph to >= 5.0.3 to fix SNYK-JAVA-IOGITHUBCLASSGRAPH-23787338 -->
+            <dependency>
+                <groupId>io.github.classgraph</groupId>
+                <artifactId>classgraph</artifactId>
+                <version>5.0.3</version>
+            </dependency>
+            <!-- The jEAP parent (42.2.0, via Spring Boot 4.2.0) still manages commons-codec 1.22.1, which is affected by
                  SNYK-JAVA-COMMONSCODEC-22391319 (high, improper neutralization of a NUL character).
                  1.23.0 is the first release that fixes it. Remove when the parent manages
                  commons-codec >= 1.23.0. -->

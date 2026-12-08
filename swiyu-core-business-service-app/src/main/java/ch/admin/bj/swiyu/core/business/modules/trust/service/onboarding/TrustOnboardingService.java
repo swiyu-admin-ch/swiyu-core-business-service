@@ -211,6 +211,20 @@ public class TrustOnboardingService {
         );
     }
 
+    /**
+     * Whether the submission timed out unsubmitted. The DTO cannot tell: it shows a timed-out submission as
+     * UNSUBMITTED.
+     */
+    @Transactional(readOnly = true)
+    public boolean isTimedOut(UUID trustOnboardingSubmissionId) {
+        return (
+            trustOnboardingSubmissionDomainService
+                .getTrustOnboardingSubmission(trustOnboardingSubmissionId)
+                .getStatus() ==
+            TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT
+        );
+    }
+
     @Transactional(readOnly = true)
     public TrustOnboardingSubmissionDto getSubmissionByPartnerId(UUID partnerId) {
         return toTrustOnboardingsSubmissionDto(

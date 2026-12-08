@@ -131,6 +131,9 @@ app:
       grace-period-minutes: 5
       lookback-hours: 24
       batch-size: 2
+    demo-data-import:
+      # one day: the ITs seed their own data, a long-lived, cached test context must never run the import
+      initial-delay: 1d
   limits:
     identifier:
       default-max-count: 100

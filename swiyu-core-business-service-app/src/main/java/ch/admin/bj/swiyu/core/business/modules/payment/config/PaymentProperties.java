@@ -19,7 +19,7 @@ import org.springframework.validation.annotation.Validated;
 public record PaymentProperties(
     List<String> allowedReturnOrigins,
     @Valid @NotNull SaferpayClientProperties saferpay,
-    @Valid @NotEmpty List<Product> productCatalog
+    @NotEmpty List<@Valid Product> productCatalog
 ) {
     public PaymentProperties {
         allowedReturnOrigins = allowedReturnOrigins == null ? List.of() : allowedReturnOrigins;

@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.domain.event;
 
 import ch.admin.bit.jeap.domainevent.avro.AvroDomainEventBuilder;
 import ch.admin.bit.jeap.messaging.avro.AvroMessageBuilderException;
+import ch.admin.bj.swiyu.core.business.common.messaging.EventBuilderProperties;
 import ch.admin.bj.swiyu.messagetype.ti.TiTrustOnboardingSubmissionAcceptedEvent;
 import ch.admin.bj.swiyu.messagetype.ti.TrustOnboardingSubmissionAcceptedPayload;
 import ch.admin.bj.swiyu.messagetype.ti.TrustOnboardingSubmissionAcceptedReferences;

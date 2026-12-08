@@ -4,7 +4,7 @@
     <parent>
         <groupId>ch.admin.bj.swiyu</groupId>
         <artifactId>swiyu-core-business-service</artifactId>
-        <version>4.20.1-SNAPSHOT</version>
+        <version>4.21.4-SNAPSHOT</version>
     </parent>
     <artifactId>swiyu-core-business-service-app</artifactId>
     <packaging>jar</packaging>
@@ -26,7 +26,7 @@
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>
         <didresolver.version>2.10.1</didresolver.version>
-        <openfeign.querydsl.version>7.7</openfeign.querydsl.version>
+        <openfeign.querydsl.version>7.8</openfeign.querydsl.version>
     </properties>
 
     <dependencies>
@@ -237,17 +237,17 @@
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
             <artifactId>ti-business-partner-identity-activated-event</artifactId>
-            <version>3.0.0</version>
+            <version>4.0.0</version>
         </dependency>
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
             <artifactId>ti-business-partner-identity-deactivated-event</artifactId>
-            <version>2.0.0</version>
+            <version>3.0.0</version>
         </dependency>
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
             <artifactId>ti-business-partner-identity-updated-event</artifactId>
-            <version>3.0.0</version>
+            <version>4.0.0</version>
         </dependency>
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
@@ -359,6 +359,11 @@
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
             <artifactId>ti-payment-succeeded-event</artifactId>
+            <version>1.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
+            <artifactId>ti-order-settled-event</artifactId>
             <version>1.0.0</version>
         </dependency>
         <!-- JavaMailSender, used to hand the composed emails to the BIT SMTP gateway. -->

@@ -69,11 +69,23 @@ public class Order {
     }
 
     public Order(UUID id, UUID businessPartnerId, ProductType productType) {
+        this(id, businessPartnerId, productType, null);
+    }
+
+    public Order(UUID id, UUID businessPartnerId, ProductType productType, UUID trustOnboardingSubmissionId) {
         this.id = id;
         this.businessPartnerId = businessPartnerId;
         this.productType = productType;
+        this.trustOnboardingSubmissionId = trustOnboardingSubmissionId;
         this.status = OrderStatus.PAYMENT_REQUIRED;
         this.paid = false;
+    }
+
+    /** Settles a free order at once: nothing has to be paid, for the given reason. */
+    public void settleUnpaid(PaymentNotRequiredReason reason) {
+        this.status = OrderStatus.SETTLED;
+        this.paid = false;
+        this.paymentNotRequiredReason = reason;
     }
 
     /** Settles the order as paid, e.g. for demo data with a succeeded payment. */
@@ -81,5 +93,10 @@ public class Order {
     public void settlePaid() {
         this.status = OrderStatus.SETTLED;
         this.paid = true;
+    }
+
+    /** Records that all effects of the settled order are done. */
+    public void markAsProvisioned() {
+        this.provisionedAt = Instant.now();
     }
 }

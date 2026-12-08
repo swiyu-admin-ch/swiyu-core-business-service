@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import ch.admin.bj.swiyu.antivirus.client.api.ScanApi;
 import ch.admin.bj.swiyu.antivirus.client.model.ScanResult;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoOrderData;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoPaymentData;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsClient;
@@ -52,9 +53,6 @@ class DemoDataImportServiceIT {
     ch.admin.bj.swiyu.core.business.common.did.DidPublicKeyLoader didPublicKeyLoader;
 
     @MockitoBean
-    DemoDataAsyncExecutor demoDataAsyncExecutor;
-
-    @MockitoBean
     PamsClient pamsClient;
 
     @BeforeEach
@@ -94,6 +92,18 @@ class DemoDataImportServiceIT {
             .extracting(Payment::getStatus)
             .contains(PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.SUCCEEDED);
         assertThat(repos.payment.findAll()).extracting(Payment::getOrderId).isSubsetOf(DemoOrderData.ids());
+    }
+
+    @Test
+    void generatedSettledOrders_areProvisionedAndNotOpen() {
+        setSystemSecurityContext();
+        demoDataImportService.generateBusinessPartners();
+        demoDataImportService.generateOrdersAndPayments();
+
+        var settledPartnerId = DemoOrderData.VERIFIED_NO_PROTECTED_VERIFICATION.businessPartnerId();
+        var unpaidPartnerId = DemoOrderData.WANTS_TO_BE_TRUSTED.businessPartnerId();
+        assertThat(repos.order.findOpenOrders(settledPartnerId, ProductType.BASE_REGISTRATION)).isEmpty();
+        assertThat(repos.order.findOpenOrders(unpaidPartnerId, ProductType.BASE_REGISTRATION)).hasSize(1);
     }
 
     @Test

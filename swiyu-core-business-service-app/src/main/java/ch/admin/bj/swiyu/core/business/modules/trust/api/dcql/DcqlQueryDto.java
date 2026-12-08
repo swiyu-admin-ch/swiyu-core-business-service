@@ -67,9 +67,8 @@ public record DcqlQueryDto(
         requiredMode = Schema.RequiredMode.REQUIRED
     )
     @JsonProperty("credentials")
-    @Valid
     @NotEmpty(message = "credentials must not be empty")
-    List<DcqlCredentialDto> credentials,
+    List<@Valid DcqlCredentialDto> credentials,
 
     @Schema(hidden = true) // do not render into swagger, but keep values
     @JsonAnySetter

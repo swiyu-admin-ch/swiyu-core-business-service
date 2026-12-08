@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.21.4
+
+### Changed
+
+- Upgrade the jEAP Spring Boot parent from 42.0.0 to 42.2.0
+- Upgrade querydsl from 7.7 to 7.8
+- Retain the commons-codec 1.23.0 CVE override: the parent, via Spring Boot 4.2.0, still manages 1.22.1
+- Override classgraph to 5.0.3:to SNYK-JAVA-IOGITHUBCLASSGRAPH-23787338
+
+## 4.21.3
+
+### Changed
+
+- Update the business partner identity events to the versions carrying the shared `BusinessPartnerIdentityStatus` with `SUSPENDED`: `ti-business-partner-identity-activated-event` 4.0.0, `ti-business-partner-identity-deactivated-event` 3.0.0, `ti-business-partner-identity-updated-event` 4.0.0
+
+## 4.21.2
+
+### Changed
+
+- Run the demo-data import as a delayed, ShedLock-protected scheduled job instead of an ApplicationReadyEvent
+  listener
+
+## 4.21.1
+
+### Changed
+
+- Order module: resolved SonarQube findings (open TODO markers, lambda replaced by method reference)
+
+## 4.21.0
+
+### Added
+
+- Order API: product offer, place order, read and search orders, protected by the partner roles
+  `ti_@order_#read` and `ti_@order_#write`
+- A free order (governmental partner, payment disabled, trust renewal) is settled at once and announced with
+  `TiOrderSettledEvent`; a chargeable order waits for its payment
+- Error code `product_not_available` (409) when a product cannot be ordered
+
+### Changed
+
+- Payment finalization: a payment that was never completed is marked as failed in one place only
+
+### Fixed
+
+- Paid demo orders are marked as provisioned, so they no longer count as open
+- The product offer of an already submitted trust submission is "already provisioned" instead of "order in progress"
+
+## 4.20.2
+
+### Changed
+
+- fixed deprecated usage of @Valid
+
+
 ## 4.20.1
 
 ### Changed

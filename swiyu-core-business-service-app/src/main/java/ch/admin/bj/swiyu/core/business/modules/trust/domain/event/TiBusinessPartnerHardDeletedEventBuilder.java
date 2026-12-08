@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.domain.event;
 
 import ch.admin.bit.jeap.domainevent.avro.AvroDomainEventBuilder;
 import ch.admin.bit.jeap.messaging.avro.AvroMessageBuilderException;
+import ch.admin.bj.swiyu.core.business.common.messaging.EventBuilderProperties;
 import ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerHardDeletedPayload;
 import ch.admin.bj.swiyu.messagetype.ti.TiBusinessPartnerHardDeletedEvent;
 import java.util.UUID;

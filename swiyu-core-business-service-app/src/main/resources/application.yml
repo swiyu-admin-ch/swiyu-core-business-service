@@ -48,6 +48,11 @@ app:
       lookback-hours: ${PAYMENT_RECONCILIATION_LOOKBACK_HOURS:24}
       # How many payments are loaded at once, each run handles all of them
       batch-size: ${PAYMENT_RECONCILIATION_BATCH_SIZE:50}
+    demo-data-import:
+      # Only active with the test-data-injection profile. Runs once per instance, delayed like the other
+      # startup jobs so the application is up before the database is rewritten.
+      initial-delay: 5m
+      repeat-delay: 3650d
   limits:
     identifier:
       default-max-count: ${LIMITS_IDENTIFIER_DEFAULT_MAX_COUNT:100}

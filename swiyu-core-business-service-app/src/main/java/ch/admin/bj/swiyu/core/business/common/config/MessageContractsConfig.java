@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Configuration;
     encryptionKeyId = "messagingKey"
 )
 @JeapMessageProducerContract(value = TiPaymentSucceededEvent.TypeRef.class, encryptionKeyId = "messagingKey")
+@JeapMessageProducerContract(value = TiOrderSettledEvent.TypeRef.class, encryptionKeyId = "messagingKey")
 @JeapMessageConsumerContracts(
     {
         TiVcSchemaPublicationSucceededEvent.TypeRef.class,

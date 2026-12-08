@@ -274,6 +274,7 @@ public class DemoDataImportService {
         var order = new Order(demoOrder.id(), demoOrder.businessPartnerId(), ProductType.BASE_REGISTRATION);
         if (demoOrder.settled()) {
             order.settlePaid();
+            order.markAsProvisioned();
         }
         orderRepository.saveAndFlush(order);
     }

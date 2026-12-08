@@ -46,8 +46,7 @@ public class TrustOnboardingSubmission {
     @Getter
     @Column(columnDefinition = "jsonb")
     @JdbcTypeCode(SqlTypes.JSON)
-    @Valid
-    private List<ProofOfPossession> proofOfPossessions;
+    private List<@Valid ProofOfPossession> proofOfPossessions;
 
     @Getter
     @Id
@@ -95,8 +94,7 @@ public class TrustOnboardingSubmission {
     @Getter
     @Column(columnDefinition = "jsonb")
     @JdbcTypeCode(SqlTypes.JSON)
-    @Valid
-    private List<Signatory> signatories;
+    private List<@Valid Signatory> signatories;
 
     @Getter
     private String uid;

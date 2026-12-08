@@ -54,6 +54,7 @@ public enum ApiErrorCodeDto {
     PAYMENT_DISABLED("payment_disabled"),
     PAYMENT_RECEIPT_NOT_AVAILABLE("payment_receipt_not_available"),
     PAYMENT_RETURN_URL_NOT_ALLOWED("payment_return_url_not_allowed"),
+    PRODUCT_NOT_AVAILABLE("product_not_available"),
     STATUS_LIST_VALIDATION_FAILED("status_list_validation_failed"),
     TRUST_ONBOARDING_DOCUMENT_VALIDATION_FAILED("trust_onboarding_document_validation_failed"),
     VC_SCHEMA_SUBMISSION_NOT_FOUND("vc_schema_submission_not_found"),

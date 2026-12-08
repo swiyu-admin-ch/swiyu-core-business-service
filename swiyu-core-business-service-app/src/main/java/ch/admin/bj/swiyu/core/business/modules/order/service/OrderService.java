@@ -1,9 +1,28 @@
 package ch.admin.bj.swiyu.core.business.modules.order.service;
 
+import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
+import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.modules.order.api.OrderDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.OrderFilterDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.PlaceOrderRequestDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.ProductOfferDto;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderPredicates;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderRepository;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.QOrder;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.publisher.OrderEventPublisher;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
+import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
+import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
+import com.querydsl.core.BooleanBuilder;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,14 +32,136 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final OrderRepository orderRepository;
+    private final ProductOfferEvaluator productOfferEvaluator;
+    private final TrustOnboardingService trustOnboardingService;
+    private final OrderEventPublisher orderEventPublisher;
+
+    @Transactional(readOnly = true)
+    public ProductOfferDto getProductOffer(UUID businessPartnerId, ProductTypeDto productType, UUID submissionId) {
+        var submission = isTrustRegistration(productType) ? getTrustSubmission(businessPartnerId, submissionId) : null;
+        return productOfferEvaluator.evaluate(businessPartnerId, productType, submission, isTimedOut(submission));
+    }
 
     /**
-     * Deletes all orders of the business partner. Its payments reference the orders, so they have to be
-     * deleted first.
+     * Places the order of a product. The offer is evaluated again, so the client cannot order what it was not
+     * offered. A free order is settled at once and announced with TiOrderSettledEvent; a chargeable one waits for its
+     * payment (PAYMENT_REQUIRED).
      */
+    @Transactional
+    public OrderDto placeOrder(UUID businessPartnerId, PlaceOrderRequestDto request) {
+        var productType = request.productType();
+        // a repeated click waits here until the first order is committed and is then refused below
+        orderRepository.lockForPlacingOrder(businessPartnerId + ":" + productType);
+
+        var submission = isTrustRegistration(productType)
+            ? getTrustSubmission(businessPartnerId, request.trustOnboardingSubmissionId())
+            : null;
+        if (submission != null && !submission.version().equals(request.trustOnboardingSubmissionVersion())) {
+            throw new TrustSubmissionVersionConflictException(
+                "Trust onboarding submission '%s' has version %s, but the order was placed for version %s".formatted(
+                    submission.id(),
+                    submission.version(),
+                    request.trustOnboardingSubmissionVersion()
+                )
+            );
+        }
+
+        var offer = productOfferEvaluator.evaluate(businessPartnerId, productType, submission, isTimedOut(submission));
+        if (!offer.availability().available()) {
+            throw new ProductNotAvailableException(
+                "Product %s cannot be ordered for business partner '%s': %s".formatted(
+                    productType,
+                    businessPartnerId,
+                    offer.availability().notAvailableReason()
+                )
+            );
+        }
+
+        var order = new Order(
+            UUID.randomUUID(),
+            businessPartnerId,
+            OrderMapper.toProductType(productType),
+            submission == null ? null : submission.id()
+        );
+        if (offer.payment().required()) {
+            orderRepository.saveAndFlush(order);
+        } else {
+            settleOrderUnpaid(order, offer);
+        }
+        log.info(
+            "Placed order '{}' for product {} of business partner '{}', status {}",
+            order.getId(),
+            productType,
+            businessPartnerId,
+            order.getStatus()
+        );
+        return OrderMapper.toOrderDto(order);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDto getOrder(UUID businessPartnerId, UUID orderId) {
+        return orderRepository
+            .findById(orderId)
+            .filter(order -> order.getBusinessPartnerId().equals(businessPartnerId))
+            .map(OrderMapper::toOrderDto)
+            .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<OrderDto> searchOrders(UUID businessPartnerId, OrderFilterDto filter, Pageable pageable) {
+        var order = QOrder.order;
+        var where = new BooleanBuilder(order.businessPartnerId.eq(businessPartnerId));
+        if (filter.productTypes() != null) {
+            where.and(order.productType.in(filter.productTypes().stream().map(OrderMapper::toProductType).toList()));
+        }
+        if (filter.statuses() != null) {
+            where.and(order.status.in(filter.statuses().stream().map(OrderMapper::toOrderStatus).toList()));
+        }
+        if (filter.trustOnboardingSubmissionIds() != null) {
+            where.and(order.trustOnboardingSubmissionId.in(filter.trustOnboardingSubmissionIds()));
+        }
+        if (filter.isOpenOnly()) {
+            where.and(OrderPredicates.isOpen());
+        }
+        return orderRepository
+            .findAll(where, PageableUtils.toDbPageableFromUserPageable(OrderDto.class, Order.class, pageable))
+            .map(OrderMapper::toOrderDto);
+    }
+
     @Transactional
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);
         orderRepository.deleteByBusinessPartnerId(businessPartnerId);
+    }
+
+    /** Settles a free order and announces it, in the same transaction, so its provisioning can start. */
+    private void settleOrderUnpaid(Order order, ProductOfferDto offer) {
+        order.settleUnpaid(OrderMapper.toPaymentNotRequiredReason(offer.payment().notRequiredReason()));
+        orderRepository.saveAndFlush(order);
+        orderEventPublisher.publishOrderSettledEvent(order.getId());
+    }
+
+    private static boolean isTrustRegistration(ProductTypeDto productType) {
+        return productType == ProductTypeDto.TRUST_REGISTRATION;
+    }
+
+    /** The submission DTO shows a timed-out submission as UNSUBMITTED, so the trust module is asked. */
+    private boolean isTimedOut(TrustOnboardingSubmissionDto submission) {
+        return submission != null && trustOnboardingService.isTimedOut(submission.id());
+    }
+
+    /** The trust submission a TRUST_REGISTRATION order is about. It must belong to the partner. */
+    private TrustOnboardingSubmissionDto getTrustSubmission(UUID businessPartnerId, UUID submissionId) {
+        if (submissionId == null) {
+            throw new BusinessDataIntegrityViolationException(
+                "trustOnboardingSubmissionId is required for product TRUST_REGISTRATION"
+            );
+        }
+        var submission = trustOnboardingService.getTrustOnboardingSubmission(submissionId);
+        if (!submission.partnerId().equals(businessPartnerId)) {
+            // do not reveal that a submission of another partner exists
+            throw new ResourceNotFoundException("No trust onboarding submission found with id " + submissionId);
+        }
+        return submission;
     }
 }

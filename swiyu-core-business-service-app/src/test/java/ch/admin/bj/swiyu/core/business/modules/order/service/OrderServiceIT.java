@@ -1,0 +1,302 @@
+package ch.admin.bj.swiyu.core.business.modules.order.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
+import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
+import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.modules.order.api.OrderFilterDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.OrderStatusDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.PaymentNotRequiredReasonDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.PlaceOrderRequestDto;
+import ch.admin.bj.swiyu.core.business.modules.order.api.ProductNotAvailabilityReasonDto;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmission;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionStatus;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionType;
+import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.TestRepositories;
+import ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData;
+import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import ch.admin.bj.swiyu.messagetype.ti.TiOrderSettledEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@ActiveProfiles("test")
+@SpringBootTest
+@WithAllTestContainerInitializers
+@WithJeapAuthenticationToken
+class OrderServiceIT {
+
+    private static final PlaceOrderRequestDto BASE_REGISTRATION = new PlaceOrderRequestDto(
+        ProductTypeDto.BASE_REGISTRATION,
+        null,
+        null
+    );
+    private static final PlaceOrderRequestDto ADDITIONAL_DID = new PlaceOrderRequestDto(
+        ProductTypeDto.ADDITIONAL_DID,
+        null,
+        null
+    );
+
+    @Autowired
+    OrderService orderService;
+
+    @Autowired
+    TestRepositories repos;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    TransactionalOutbox transactionalOutbox;
+
+    private UUID businessPartnerId;
+    private UUID governmentalPartnerId;
+
+    @BeforeEach
+    void setUp() {
+        repos.truncateTables();
+        businessPartnerId = UUID.randomUUID();
+        governmentalPartnerId = UUID.randomUUID();
+        repos.businessPartner.saveAndFlush(BusinessEntityTestData.businessPartnerOfTypeBusiness(businessPartnerId));
+        repos.businessPartner.saveAndFlush(BusinessEntityTestData.businessPartnerOfTypeGov(governmentalPartnerId));
+    }
+
+    @Test
+    void placeOrder_chargeableProduct_waitsForPayment_withoutEvent() {
+        var order = orderService.placeOrder(businessPartnerId, ADDITIONAL_DID);
+
+        assertThat(order.status()).isEqualTo(OrderStatusDto.PAYMENT_REQUIRED);
+        assertThat(order.paid()).isFalse();
+        assertThat(order.paymentNotRequiredReason()).isNull();
+        verify(transactionalOutbox, never()).sendMessage(any(), any(), anyString());
+    }
+
+    @Test
+    void placeOrder_freeProduct_isSettledAtOnce_andAnnounced() {
+        var order = orderService.placeOrder(governmentalPartnerId, ADDITIONAL_DID);
+
+        assertThat(order.status()).isEqualTo(OrderStatusDto.SETTLED);
+        assertThat(order.paid()).isFalse();
+        assertThat(order.paymentNotRequiredReason()).isEqualTo(PaymentNotRequiredReasonDto.GOVERNMENTAL);
+        verify(transactionalOutbox).sendMessage(
+            any(TiOrderSettledEvent.class),
+            any(),
+            eq(TiOrderSettledEvent.TypeRef.DEFAULT_TOPIC)
+        );
+    }
+
+    @Test
+    void placeOrder_secondOrderOfTheSameProduct_isRefused_anOtherProductIsNot() {
+        unprovision(businessPartnerId);
+        var first = orderService.placeOrder(businessPartnerId, BASE_REGISTRATION);
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, BASE_REGISTRATION))
+            .isInstanceOf(ProductNotAvailableException.class)
+            .hasMessageContaining(ProductNotAvailabilityReasonDto.ORDER_IN_PROGRESS.name());
+
+        assertThat(repos.order.findAll()).extracting(Order::getId).containsExactly(first.id());
+        assertThat(
+            orderService
+                .getProductOffer(businessPartnerId, ProductTypeDto.BASE_REGISTRATION, null)
+                .availability()
+                .inProgressOrderId()
+        ).isEqualTo(first.id());
+    }
+
+    @Test
+    void placeOrder_twoConcurrentClicksOnAFreeOrder_placeExactlyOneOrder() throws Exception {
+        // a free order is SETTLED at once, which the unique index on PAYMENT_REQUIRED does not cover
+        var latch = new CountDownLatch(1);
+        Callable<Object> click = () -> {
+            latch.await();
+            try {
+                return orderService.placeOrder(governmentalPartnerId, ADDITIONAL_DID);
+            } catch (ProductNotAvailableException e) {
+                return e;
+            }
+        };
+        var executor = new DelegatingSecurityContextExecutorService(Executors.newFixedThreadPool(2));
+        List<Future<Object>> results = new ArrayList<>();
+        try {
+            results.add(executor.submit(click));
+            results.add(executor.submit(click));
+            latch.countDown();
+            var outcomes = new ArrayList<Object>();
+            for (var result : results) {
+                outcomes.add(getResult(result));
+            }
+
+            assertThat(outcomes).filteredOn(ProductNotAvailableException.class::isInstance).hasSize(1);
+        } finally {
+            executor.shutdown();
+        }
+        assertThat(repos.order.findAll()).hasSize(1);
+        verify(transactionalOutbox, times(1)).sendMessage(any(), any(), anyString());
+    }
+
+    @Test
+    void placeOrder_trustRenewal_isFree_andTheSubmissionCannotBeOrderedTwice() {
+        var submission = saveSubmission(governmentalPartnerId, TrustOnboardingSubmissionType.RENEWAL);
+        var request = trustOrder(submission.getId(), submission.getVersion());
+
+        var order = orderService.placeOrder(governmentalPartnerId, request);
+
+        assertThat(order.status()).isEqualTo(OrderStatusDto.SETTLED);
+        assertThat(order.trustOnboardingSubmissionId()).isEqualTo(submission.getId());
+        // settled, so not "open" - and still the submission must not get a second order
+        assertThatThrownBy(() -> orderService.placeOrder(governmentalPartnerId, request))
+            .isInstanceOf(ProductNotAvailableException.class)
+            .hasMessageContaining(ProductNotAvailabilityReasonDto.ORDER_IN_PROGRESS.name());
+    }
+
+    @Test
+    void placeOrder_trustRenewalOfABusinessPartner_isFreeBecauseItIsARenewal() {
+        var submission = saveSubmission(businessPartnerId, TrustOnboardingSubmissionType.RENEWAL);
+
+        var order = orderService.placeOrder(businessPartnerId, trustOrder(submission.getId(), submission.getVersion()));
+
+        assertThat(order.paymentNotRequiredReason()).isEqualTo(PaymentNotRequiredReasonDto.RENEWAL);
+    }
+
+    @Test
+    void placeOrder_staleSubmissionVersion_isRefused() {
+        var submission = saveSubmission(businessPartnerId, TrustOnboardingSubmissionType.REGISTRATION);
+        var stale = trustOrder(submission.getId(), submission.getVersion() - 1);
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, stale)).isInstanceOf(
+            TrustSubmissionVersionConflictException.class
+        );
+        assertThat(repos.order.findAll()).isEmpty();
+    }
+
+    @Test
+    void placeOrder_timedOutSubmission_isNotSubmittable() {
+        // the submission DTO shows a timed-out submission as UNSUBMITTED; it must not be paid for anyway
+        var submission = repos.trustOnboardingSubmission.saveAndFlush(
+            TrustOnboardingSubmissionTestData.trustOnboardingSubmission(
+                UUID.randomUUID(),
+                businessPartnerId,
+                TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT
+            )
+        );
+        var request = trustOrder(submission.getId(), submission.getVersion());
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, request))
+            .isInstanceOf(ProductNotAvailableException.class)
+            .hasMessageContaining(ProductNotAvailabilityReasonDto.SUBMISSION_NOT_SUBMITTABLE.name());
+    }
+
+    @Test
+    void placeOrder_submissionOfAnotherPartner_isNotFound() {
+        var submission = saveSubmission(governmentalPartnerId, TrustOnboardingSubmissionType.REGISTRATION);
+        var request = trustOrder(submission.getId(), submission.getVersion());
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, request)).isInstanceOf(
+            ResourceNotFoundException.class
+        );
+    }
+
+    @Test
+    void placeOrder_trustWithoutSubmission_isRejected() {
+        var request = new PlaceOrderRequestDto(ProductTypeDto.TRUST_REGISTRATION, null, null);
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, request)).isInstanceOf(
+            BusinessDataIntegrityViolationException.class
+        );
+    }
+
+    @Test
+    void getOrder_ofAnotherPartner_isNotFound() {
+        var order = orderService.placeOrder(businessPartnerId, ADDITIONAL_DID);
+        var orderId = order.id();
+
+        assertThat(orderService.getOrder(businessPartnerId, orderId).id()).isEqualTo(orderId);
+        assertThatThrownBy(() -> orderService.getOrder(governmentalPartnerId, orderId)).isInstanceOf(
+            ResourceNotFoundException.class
+        );
+    }
+
+    @Test
+    void searchOrders_onlyTheOwnOrders_filteredByStatusAndOpenOnly() {
+        var paymentRequired = orderService.placeOrder(businessPartnerId, ADDITIONAL_DID);
+        var submission = saveSubmission(businessPartnerId, TrustOnboardingSubmissionType.RENEWAL);
+        var settledTrust = orderService.placeOrder(
+            businessPartnerId,
+            trustOrder(submission.getId(), submission.getVersion())
+        );
+        orderService.placeOrder(governmentalPartnerId, ADDITIONAL_DID);
+
+        var all = orderService.searchOrders(businessPartnerId, filter(null, false), PageRequest.of(0, 20));
+        var settled = orderService.searchOrders(
+            businessPartnerId,
+            filter(List.of(OrderStatusDto.SETTLED), false),
+            PageRequest.of(0, 20)
+        );
+        var open = orderService.searchOrders(businessPartnerId, filter(null, true), PageRequest.of(0, 20));
+
+        assertThat(all.getContent())
+            .extracting(o -> o.id())
+            .containsExactlyInAnyOrder(paymentRequired.id(), settledTrust.id());
+        assertThat(settled.getContent())
+            .extracting(o -> o.id())
+            .containsExactly(settledTrust.id());
+        // a settled trust order is never open
+        assertThat(open.getContent())
+            .extracting(o -> o.id())
+            .containsExactly(paymentRequired.id());
+    }
+
+    private void unprovision(UUID partnerId) {
+        jdbcTemplate.update("UPDATE business_entity SET provisioned = false WHERE id = ?", partnerId);
+    }
+
+    private TrustOnboardingSubmission saveSubmission(UUID partnerId, TrustOnboardingSubmissionType type) {
+        return repos.trustOnboardingSubmission.saveAndFlush(
+            TrustOnboardingSubmissionTestData.trustOnboardingSubmission(UUID.randomUUID(), partnerId, type)
+        );
+    }
+
+    private static PlaceOrderRequestDto trustOrder(UUID submissionId, Long version) {
+        return new PlaceOrderRequestDto(ProductTypeDto.TRUST_REGISTRATION, submissionId, version);
+    }
+
+    private static OrderFilterDto filter(List<OrderStatusDto> statuses, Boolean openOnly) {
+        return new OrderFilterDto(null, statuses, null, openOnly);
+    }
+
+    private static Object getResult(Future<Object> future) throws InterruptedException {
+        try {
+            return future.get();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        }
+    }
+}

@@ -60,4 +60,8 @@ offboarding --> order
 
 payment --> management
 
+order --> management
+order --> identifier
+order --> trust
+
 @enduml

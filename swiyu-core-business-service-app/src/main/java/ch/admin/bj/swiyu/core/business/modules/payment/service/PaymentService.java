@@ -434,7 +434,7 @@ public class PaymentService {
 
         var assertion = assertPayment(payment);
         if (assertion.isEmpty()) {
-            payment.markAsFailed();
+            // never completed by the payer: assertPayment has already marked the payment as FAILED
             return;
         }
         var assertResult = assertion.get();
@@ -484,9 +484,12 @@ public class PaymentService {
     }
 
     /**
-     * Calls Saferpay Assert and returns its result, or empty if the payer never completed the payment. Any
-     * other failure persists the payment as FAILED in a new transaction before throwing, so the state survives
-     * the rollback of the surrounding transaction.
+     * Calls Saferpay Assert and returns its result. Every failure marks the payment as FAILED here:
+     * <ul>
+     *   <li>never completed by the payer (no token, or a 4xx other than 401/403): marked in the current
+     *   transaction, returns empty, nobody has to act;</li>
+     *   <li>any other failure: marked in a new transaction, so it survives the rollback, then throws.</li>
+     * </ul>
      */
     private Optional<SaferpayAssertResult> assertPayment(Payment payment) {
         var paymentId = payment.getId();
@@ -494,6 +497,7 @@ public class PaymentService {
         if (token == null) {
             // The Saferpay payment page was never opened, so there is nothing to finalize and nobody has to act
             log.warn("Payment {} has no Saferpay token, marking it as FAILED", paymentId);
+            payment.markAsFailed();
             return Optional.empty();
         }
 
@@ -504,6 +508,7 @@ public class PaymentService {
             if (isPaymentNotCompleted(e)) {
                 // e.g. the payer abandoned or cancelled the payment page: expected, nobody has to act
                 log.warn("Saferpay Assert reports payment {} as not completed, marking it as FAILED", paymentId, e);
+                payment.markAsFailed();
                 return Optional.empty();
             }
             log.error("Saferpay Assert failed for payment {}", paymentId, e);

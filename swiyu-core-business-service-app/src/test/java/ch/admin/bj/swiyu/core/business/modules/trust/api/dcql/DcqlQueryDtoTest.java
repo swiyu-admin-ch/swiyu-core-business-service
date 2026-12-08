@@ -81,4 +81,17 @@ class DcqlQueryDtoTest {
 
         assertThat(beanValidator.validate(dto)).isNotEmpty();
     }
+
+    @Test
+    void beanValidation_cascadesIntoCredentialAndFailsWhenMetaMissing() throws Exception {
+        var json = """
+            { "credentials": [ { "id": "my_credential" } ] }
+            """;
+
+        var dto = jsonMapper.readValue(json, DcqlQueryDto.class);
+
+        assertThat(beanValidator.validate(dto)).anySatisfy(violation ->
+            assertThat(violation.getMessage()).isEqualTo("meta is required")
+        );
+    }
 }

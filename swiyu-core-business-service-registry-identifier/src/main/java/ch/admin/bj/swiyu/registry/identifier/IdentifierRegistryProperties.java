@@ -1,6 +1,5 @@
 package ch.admin.bj.swiyu.registry.identifier;
 
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
@@ -30,7 +29,7 @@ public record IdentifierRegistryProperties(
     /*
      * Additional URL templates which are allowed to be uploaded to this base registry
      */
-    @Valid List<@NotEmpty String> additionalPublicResolveUrlTemplates
+    List<@NotEmpty String> additionalPublicResolveUrlTemplates
 ) {
     /**
      * @return the list of allowed base registry URLs for this environment in the form of URL templates

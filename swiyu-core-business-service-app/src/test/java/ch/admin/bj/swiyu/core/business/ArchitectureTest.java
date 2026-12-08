@@ -272,6 +272,20 @@ public class ArchitectureTest {
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.offboarding.service.."),
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.(**).service..")
             )
+            // order -> management, identifier, trust: the product offer reads the partner, its DID limit and the
+            // trust submission an order is for; none of them knows the order module
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.management.service..")
+            )
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.identifier.[api|service]..")
+            )
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.trust.[api|service]..")
+            )
             // payment -> management (validate the business partner exists before initiating a payment)
             .ignoreDependency(
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.payment.service.."),

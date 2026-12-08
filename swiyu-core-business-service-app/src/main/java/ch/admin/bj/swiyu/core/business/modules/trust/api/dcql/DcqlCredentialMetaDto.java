@@ -5,7 +5,6 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +30,6 @@ public record DcqlCredentialMetaDto(
             "According to OpenID for Verifiable Presentations 1.0, Appendix B.3.5, property 'vct_values'."
     )
     @JsonProperty("vct_values")
-    @Valid
     @NotEmpty(message = "every credential query must contain a non-empty vct_values array")
     List<@NotEmpty String> vctValues,
 

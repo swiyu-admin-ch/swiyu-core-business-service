@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.21.7
+
+### Changed
+
+- Re-create the Snyk ignore for SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877, XXE in jaxb-core); 4.0.9 is still the latest release and no fix is published, re-verified on 2026-12-08
+
+## 4.21.6
+
+### Changed
+
+- Upgrade the container base image from bit-base-images-docker-hosted.nexus.bit.admin.ch/bit/eclipse-temurin:25-jre-ubi9-minimal
+  to bit-base-images-docker-hosted.nexus.bit.admin.ch/bit/eclipse-temurin:25-jre-ubi10-minimal
+
+## 4.21.5
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 42.2.0 to 42.3.0
+- Remove the stale jaxb-core Snyk ignore SNYK-JAVA-ORGGLASSFISHJAXB-20883142, which no longer matches any
+  finding (the dependency tree no longer contains jaxb-core)
+- Retain the commons-codec 1.23.0 and classgraph 5.0.3 CVE overrides: the parent (42.3.0), via Spring Boot
+  4.2.0, still manages commons-codec 1.22.1, and querydsl 7.8 still manages classgraph 5.0.0
+- Re-scan the dependency tree and the container image with Snyk: no open high or critical findings
+
 ## 4.21.4
 
 ### Changed

@@ -4,7 +4,12 @@ version: v1.25.1
 ignore:
   SNYK-JAVA-ORGGLASSFISHJAXB-20883142:
     - '*':
-        reason: "No fix published for CVE-2026-92877 (4.0.9 is the latest release); the service has no XML mapping files and no code that parses XML"
-        expires: 2027-01-16T09:00:00.000Z
-        created: 2026-10-16T09:00:00.000Z
-patch:
+        reason: >-
+          Still no fixed version: re-checked Maven Central on 2026-12-08, 4.0.9 is the latest
+          jaxb-core and jaxb-runtime release. Fix is on jaxb-ri master but unpublished. Pulled in
+          transitively via spring-boot-starter-data-jpa > hibernate-core > jaxb-runtime, which only
+          unmarshals Hibernate's own mapping files, not attacker-controlled XML. Track the
+          upstream fix.
+        expires: 2027-02-19T09:00:00.000Z
+        created: 2026-12-08T09:00:00.000Z
+patch: {}

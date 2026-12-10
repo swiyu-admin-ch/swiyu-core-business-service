@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.21.8
+
+### Changed
+
+- Upgrade org.xhtmlrenderer:flying-saucer-pdf-openpdf from 9.1.22 to 9.2.2: it pulls in openpdf 1.3.30 instead of 1.3.11, which no longer depends on com.github.albfernandez:juniversalchardet (GPL-3.0, LGPL-3.0, MPL-1.1 license finding)
+
 ## 4.21.7
 
 ### Changed

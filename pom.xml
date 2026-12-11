@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.21.7-SNAPSHOT</version>
+    <version>4.21.9-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -14,7 +14,7 @@
             from the dependencyManagement section
          -->
         <!-- see https://github.com/jeap-admin-ch/jeap-spring-boot-parent/blob/main/CHANGELOG.md -->
-        <version>42.3.0</version>
+        <version>42.6.0</version>
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
 

@@ -67,15 +67,15 @@ public class CorePersistenceConfig {
     @Primary
     @Bean(name = "coreDataSource")
     public DataSource coreDataSource(DataSourceProperties coreDataSourceProperties, HikariConfig globalHikariConfig) {
-        var config = new HikariConfig();
-        globalHikariConfig.copyStateTo(config);
-        config.setJdbcUrl(coreDataSourceProperties.getUrl());
-        config.setUsername(coreDataSourceProperties.getUsername());
-        config.setPassword(coreDataSourceProperties.getPassword());
-        config.setDriverClassName(coreDataSourceProperties.getDriverClassName());
-        config.setSchema(gerDefaultSchema());
-        config.setPoolName("connection-pool-core-db");
-        return new HikariDataSource(config);
+        var dataSource = new HikariDataSource();
+        globalHikariConfig.copyStateTo(dataSource);
+        dataSource.setJdbcUrl(coreDataSourceProperties.getUrl());
+        dataSource.setUsername(coreDataSourceProperties.getUsername());
+        dataSource.setPassword(coreDataSourceProperties.getPassword());
+        dataSource.setDriverClassName(coreDataSourceProperties.getDriverClassName());
+        dataSource.setSchema(gerDefaultSchema());
+        dataSource.setPoolName("connection-pool-core-db");
+        return dataSource;
     }
 
     @Primary // Required by transaction outbox because it relies on a default entityManagerFactory

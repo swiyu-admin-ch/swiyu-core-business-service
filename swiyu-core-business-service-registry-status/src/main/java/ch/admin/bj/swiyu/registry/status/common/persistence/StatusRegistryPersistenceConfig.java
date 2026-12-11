@@ -68,15 +68,15 @@ public class StatusRegistryPersistenceConfig {
         DataSourceProperties statusRegistryDataSourceProperties,
         HikariConfig globalHikariConfig
     ) {
-        var config = new HikariConfig();
-        globalHikariConfig.copyStateTo(config);
-        config.setJdbcUrl(statusRegistryDataSourceProperties.getUrl());
-        config.setUsername(statusRegistryDataSourceProperties.getUsername());
-        config.setPassword(statusRegistryDataSourceProperties.getPassword());
-        config.setDriverClassName(statusRegistryDataSourceProperties.getDriverClassName());
-        config.setSchema(getDefaultSchema());
-        config.setPoolName("connection-pool-status-registry-db");
-        return new HikariDataSource(config);
+        var dataSource = new HikariDataSource();
+        globalHikariConfig.copyStateTo(dataSource);
+        dataSource.setJdbcUrl(statusRegistryDataSourceProperties.getUrl());
+        dataSource.setUsername(statusRegistryDataSourceProperties.getUsername());
+        dataSource.setPassword(statusRegistryDataSourceProperties.getPassword());
+        dataSource.setDriverClassName(statusRegistryDataSourceProperties.getDriverClassName());
+        dataSource.setSchema(getDefaultSchema());
+        dataSource.setPoolName("connection-pool-status-registry-db");
+        return dataSource;
     }
 
     @Bean("statusRegistryEntityManagerFactory")

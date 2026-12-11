@@ -5,23 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.21.9
+
+### Fixed
+
+- Add ch.admin.bit.jeap:jeap-spring-boot-db-rhos-starter to evict pooled PostgreSQL connections that became
+  read-only after a failover or switchover (SQLSTATE `25006`)
+- upgraded to jeap-spring-boot-parent 42.6.0
+
 ## 4.21.8
 
 ### Changed
 
-- Upgrade org.xhtmlrenderer:flying-saucer-pdf-openpdf from 9.1.22 to 9.2.2: it pulls in openpdf 1.3.30 instead of 1.3.11, which no longer depends on com.github.albfernandez:juniversalchardet (GPL-3.0, LGPL-3.0, MPL-1.1 license finding)
+- Upgrade org.xhtmlrenderer:flying-saucer-pdf-openpdf from 9.1.22 to 9.2.2: it pulls in openpdf 1.3.30 instead of
+  1.3.11, which no longer depends on com.github.albfernandez:juniversalchardet (GPL-3.0, LGPL-3.0, MPL-1.1 license
+  finding)
 
 ## 4.21.7
 
 ### Changed
 
-- Re-create the Snyk ignore for SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877, XXE in jaxb-core); 4.0.9 is still the latest release and no fix is published, re-verified on 2026-12-08
+- Re-create the Snyk ignore for SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877, XXE in jaxb-core); 4.0.9 is still
+  the latest release and no fix is published, re-verified on 2026-12-08
 
 ## 4.21.6
 
 ### Changed
 
-- Upgrade the container base image from bit-base-images-docker-hosted.nexus.bit.admin.ch/bit/eclipse-temurin:25-jre-ubi9-minimal
+- Upgrade the container base image from bit-base-images-docker-hosted.nexus.bit.admin.ch/bit/eclipse-temurin:
+  25-jre-ubi9-minimal
   to bit-base-images-docker-hosted.nexus.bit.admin.ch/bit/eclipse-temurin:25-jre-ubi10-minimal
 
 ## 4.21.5
@@ -48,7 +60,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Update the business partner identity events to the versions carrying the shared `BusinessPartnerIdentityStatus` with `SUSPENDED`: `ti-business-partner-identity-activated-event` 4.0.0, `ti-business-partner-identity-deactivated-event` 3.0.0, `ti-business-partner-identity-updated-event` 4.0.0
+- Update the business partner identity events to the versions carrying the shared `BusinessPartnerIdentityStatus` with
+  `SUSPENDED`: `ti-business-partner-identity-activated-event` 4.0.0, `ti-business-partner-identity-deactivated-event`
+  3.0.0, `ti-business-partner-identity-updated-event` 4.0.0
 
 ## 4.21.2
 
@@ -87,7 +101,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - fixed deprecated usage of @Valid
-
 
 ## 4.20.1
 

@@ -68,15 +68,15 @@ public class IdentifierRegistryPersistenceConfig {
         DataSourceProperties identifierRegistryDataSourceProperties,
         HikariConfig globalHikariConfig
     ) {
-        var config = new HikariConfig();
-        globalHikariConfig.copyStateTo(config);
-        config.setJdbcUrl(identifierRegistryDataSourceProperties.getUrl());
-        config.setUsername(identifierRegistryDataSourceProperties.getUsername());
-        config.setPassword(identifierRegistryDataSourceProperties.getPassword());
-        config.setDriverClassName(identifierRegistryDataSourceProperties.getDriverClassName());
-        config.setSchema(getDefaultSchema());
-        config.setPoolName("connection-pool-identifier-registry-db");
-        return new HikariDataSource(config);
+        var dataSource = new HikariDataSource();
+        globalHikariConfig.copyStateTo(dataSource);
+        dataSource.setJdbcUrl(identifierRegistryDataSourceProperties.getUrl());
+        dataSource.setUsername(identifierRegistryDataSourceProperties.getUsername());
+        dataSource.setPassword(identifierRegistryDataSourceProperties.getPassword());
+        dataSource.setDriverClassName(identifierRegistryDataSourceProperties.getDriverClassName());
+        dataSource.setSchema(getDefaultSchema());
+        dataSource.setPoolName("connection-pool-identifier-registry-db");
+        return dataSource;
     }
 
     @Bean("identifierRegistryEntityManagerFactory")

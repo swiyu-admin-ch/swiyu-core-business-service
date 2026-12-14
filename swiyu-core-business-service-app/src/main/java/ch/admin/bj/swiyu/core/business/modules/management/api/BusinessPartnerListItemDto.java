@@ -27,5 +27,9 @@ public record BusinessPartnerListItemDto(
     @Schema(description = "Time limit, if necessary, of the current aggregated state of the trust process")
     Instant maxDateForTrustVerificationStatus,
     @Schema(description = "Hard delete is refused while false. Always false for governmental institutions.")
-    boolean hardDeleteAllowed
+    boolean hardDeleteAllowed,
+    @Schema(
+        description = "False until the base registration is provisioned; until then the partner may only register and pay."
+    )
+    boolean provisioned
 ) implements ListItemDto {}

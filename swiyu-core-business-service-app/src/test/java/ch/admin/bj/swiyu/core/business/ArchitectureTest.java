@@ -7,7 +7,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import com.google.common.annotations.VisibleForTesting;
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -22,6 +25,7 @@ import com.tngtech.archunit.library.Architectures;
 import com.tngtech.archunit.library.GeneralCodingRules;
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
 import jakarta.persistence.Entity;
+import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -29,6 +33,10 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @AnalyzeClasses(
@@ -53,6 +61,9 @@ public class ArchitectureTest {
 
     @ArchTest
     public static final ArchTests namingRules = ArchTests.in(NamingRules.class);
+
+    @ArchTest
+    public static final ArchTests activePartnerGuardRules = ArchTests.in(ActivePartnerGuardRules.class);
 
     private static final String ROOT_PACKAGE = "ch.admin.bj.swiyu.core.business..";
     private static final String COMMON_PACKAGE = "ch.admin.bj.swiyu.core.business.common..";
@@ -298,6 +309,71 @@ public class ArchitectureTest {
             )
             // demodata -> allow all
             .ignoreDependency(resideInAPackage("..core.business.modules.dataimport.."), alwaysTrue());
+    }
+
+    /** Every write endpoint carries an explicit decision about the active-partner guard. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static class ActivePartnerGuardRules {
+
+        /** Write endpoints that stay open for unprovisioned partners: creating a partner, ops and system endpoints. */
+        private static final Set<String> NOT_GUARDED = Set.of(
+            "BusinessPartnerInternalV2Controller.createBusinessPartner",
+            "BusinessPartnerInternalV3Controller.createBusinessPartner",
+            "BusinessPartnerInternalV2Controller.allowHardDelete",
+            "DevopsInternalController.syncAllBusinessPartners",
+            "DevopsInternalController.syncBusinessPartner"
+        );
+
+        @ArchTest
+        static final ArchRule write_endpoints_decide_on_the_active_partner_guard = methods()
+            .that()
+            .areDeclaredInClassesThat()
+            .areAnnotatedWith(RestController.class)
+            .and(areWriteEndpoints())
+            .should(beGuardedOrExplicitlyNotGuarded());
+
+        private static DescribedPredicate<JavaMethod> areWriteEndpoints() {
+            return new DescribedPredicate<>("are write endpoints") {
+                @Override
+                public boolean test(JavaMethod method) {
+                    return (
+                        method.isAnnotatedWith(PostMapping.class) ||
+                        method.isAnnotatedWith(PutMapping.class) ||
+                        method.isAnnotatedWith(PatchMapping.class) ||
+                        method.isAnnotatedWith(DeleteMapping.class)
+                    );
+                }
+            };
+        }
+
+        private static ArchCondition<JavaMethod> beGuardedOrExplicitlyNotGuarded() {
+            return new ArchCondition<>(
+                "be annotated with @RequireActiveBusinessPartner, call RequireActiveBusinessPartnerValidator.validateIsActive or be listed as not guarded"
+            ) {
+                @Override
+                public void check(JavaMethod method, ConditionEvents events) {
+                    var annotated = method.isAnnotatedWith(RequireActiveBusinessPartner.class);
+                    var callsValidator = method
+                        .getMethodCallsFromSelf()
+                        .stream()
+                        .anyMatch(
+                            call ->
+                                call.getTargetOwner().isEquivalentTo(RequireActiveBusinessPartnerValidator.class) &&
+                                "validateIsActive".equals(call.getName())
+                        );
+                    var listed = NOT_GUARDED.contains(method.getOwner().getSimpleName() + "." + method.getName());
+                    if (!annotated && !callsValidator && !listed) {
+                        events.add(
+                            SimpleConditionEvent.violated(
+                                method,
+                                method.getFullName() +
+                                    " is a write endpoint without a decision about the active-partner guard"
+                            )
+                        );
+                    }
+                }
+            };
+        }
     }
 
     @NoArgsConstructor(access = AccessLevel.PRIVATE)

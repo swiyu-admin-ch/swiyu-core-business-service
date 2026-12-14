@@ -11,6 +11,7 @@ import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.common.domain.Language;
 import ch.admin.bj.swiyu.core.business.common.exceptions.PaymentReceiptNotAvailableException;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.AmountDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentFilterDto;
@@ -37,6 +38,7 @@ class PaymentInternalControllerTest {
             paymentService,
             paymentReceiptPdfService,
             mock(AuthSupport.class),
+            mock(RequireActiveBusinessPartnerValidator.class),
             functionality
         );
     }
@@ -65,6 +67,7 @@ class PaymentInternalControllerTest {
             paymentService,
             paymentReceiptPdfService,
             mock(AuthSupport.class),
+            mock(RequireActiveBusinessPartnerValidator.class),
             functionality
         );
 
@@ -87,6 +90,7 @@ class PaymentInternalControllerTest {
             paymentService,
             paymentReceiptPdfService,
             mock(AuthSupport.class),
+            mock(RequireActiveBusinessPartnerValidator.class),
             functionality
         );
 
@@ -122,6 +126,7 @@ class PaymentInternalControllerTest {
             paymentService,
             paymentReceiptPdfService,
             mock(AuthSupport.class),
+            mock(RequireActiveBusinessPartnerValidator.class),
             functionality
         );
 
@@ -202,6 +207,7 @@ class PaymentInternalControllerTest {
             paymentService,
             paymentReceiptPdfService,
             mock(AuthSupport.class),
+            mock(RequireActiveBusinessPartnerValidator.class),
             functionality
         );
     }

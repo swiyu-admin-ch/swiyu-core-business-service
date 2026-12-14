@@ -11,6 +11,7 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.common.did.DidUtil;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
+import ch.admin.bj.swiyu.core.business.common.exceptions.DidDeactivatedException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
@@ -46,6 +47,15 @@ public class IdentifierEntryService {
     private final IdentifierEntryMapper identifierEntryMapper;
     private final AuditPublisher auditPublisher;
     private final ObjectProvider<EmailCommandPublisher> emailCommandPublisher;
+
+    private static IdentifierStatus toIdentifierStatus(IdentifierStatusDto status) {
+        return switch (status) {
+            case NOT_INITIALIZED -> IdentifierStatus.NOT_INITIALIZED;
+            case INITIALIZED -> IdentifierStatus.INITIALIZED;
+            case USER_DEACTIVATED -> IdentifierStatus.USER_DEACTIVATED;
+            case DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT -> IdentifierStatus.DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT;
+        };
+    }
 
     @Transactional(readOnly = true)
     public IdentifierEntryLimitsDto getLimits(@Valid @NotNull UUID businessEntityId) {
@@ -96,8 +106,6 @@ public class IdentifierEntryService {
             .findByBusinessEntityIdAndId(businessEntityId, identifierRegistryEntryId)
             .orElseThrow(() -> new ResourceNotFoundException("No such identifier entry id is known"));
 
-        identifierValidator.validateDidLog(entry, didLog);
-
         if (entry.getStatus() == IdentifierStatus.USER_DEACTIVATED) {
             throw new IdentifierValidationFailedException(
                 "Status of identifier entry with id " + entry.getId() + " is 'USER_DEACTIVATED'",
@@ -105,27 +113,26 @@ public class IdentifierEntryService {
             );
         }
 
+        try {
+            identifierValidator.validateDidLog(entry, didLog);
+        } catch (DidDeactivatedException ex) {
+            // User intends to deactivate DID
+            entry.deactivate();
+        }
+
         identifierRegistryService.updateDidTdwEntry(entry.getId(), didLog);
 
-        String did = DidUtil.getId(didLog, jsonMapper);
-
-        var baseRegistryDidInitialized = false;
-        if (isDidLogDeactivated(didLog)) {
-            entry.updateDidAndDeactivate(did);
-        } else if (entry.getUploadCount() == 0) {
+        // Only the first initialization emails the partner and updates the DID: a retry of this request lands on an
+        // uploadCount > 0, and the deterministic idempotence id collapses concurrent duplicates into
+        // one notification for the identifier entry.
+        if (entry.getUploadCount() == 0) {
+            String did = DidUtil.getId(didLog, jsonMapper);
             entry.updateDidAndActivate(did);
-            baseRegistryDidInitialized = true;
+            emailCommandPublisher.getObject().baseRegistryDidInitialized(businessEntityId, entry.getId());
         }
 
         identifierEntryRepository.save(entry);
         auditChanged(entry, businessEntityId, didLog);
-
-        // Only the first initialization emails the partner: a retry of this request lands on an
-        // uploadCount > 0, and the deterministic idempotence id collapses concurrent duplicates into
-        // one notification for the identifier entry.
-        if (baseRegistryDidInitialized) {
-            emailCommandPublisher.getObject().baseRegistryDidInitialized(businessEntityId, entry.getId());
-        }
     }
 
     @Transactional(readOnly = true)
@@ -200,7 +207,9 @@ public class IdentifierEntryService {
         identifierEntryRepository.deleteAll(entries);
     }
 
-    /** {@code null} if a previous, partially completed run already removed it. */
+    /**
+     * {@code null} if a previous, partially completed run already removed it.
+     */
     private String didLogOf(IdentifierEntry entry) {
         var didLog = identifierRegistryService.findDidTdwFile(entry.getId());
         if (didLog.isEmpty()) {
@@ -248,23 +257,5 @@ public class IdentifierEntryService {
             businessEntityId.toString(),
             AuditMapper.toAuditJson(entry)
         );
-    }
-
-    private static IdentifierStatus toIdentifierStatus(IdentifierStatusDto status) {
-        return switch (status) {
-            case NOT_INITIALIZED -> IdentifierStatus.NOT_INITIALIZED;
-            case INITIALIZED -> IdentifierStatus.INITIALIZED;
-            case USER_DEACTIVATED -> IdentifierStatus.USER_DEACTIVATED;
-            case DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT -> IdentifierStatus.DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT;
-        };
-    }
-
-    private boolean isDidLogDeactivated(String didLog) {
-        try {
-            var didDoc = DidUtil.getDidDoc(didLog);
-            return didDoc.getDeactivated();
-        } catch (Exception e) {
-            throw new IdentifierValidationFailedException("Error while trying to determine state of did log", e);
-        }
     }
 }

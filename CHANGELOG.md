@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.22.6
+
+### Changed
+
+- Restructure DID deactivation flow to accommodate changed behavior in DIDToolbox
+
+## 4.22.5
+
+### Changed
+
+- Trust onboarding submission read the partner type of the submission from the business partner type when null
+
+## 4.22.4
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 42.6.0 to 42.6.1
+- Remove the obsolete classgraph override: querydsl 7.8 now manages classgraph 6.0.3, which no longer
+  triggers SNYK-JAVA-IOGITHUBCLASSGRAPH-23787338, -23787339 and -23787340
+
+## 4.22.3
+
+### Fixed
+
+- Document the deprecated V2 business partner creation endpoint in Javadoc.
+- Remove deprecated V2 service calls from integration tests and cover legacy creation through the V2 HTTP endpoint.
+
+## 4.22.2
+
+### Changed
+
+- Resolve active-partner guard IDs through SpEL for path parameters and request bodies, after authorization
+- Query provisioning directly through BusinessPartnerService; unknown partners are not provisioned
+- Separate V2 and V3 partner creation with explicit entity factories and version-specific defaults
+- Replace the order-placement advisory lock with unique database indexes and controller conflict handling
+
+## 4.22.0
+
+### Added
+
+- `POST /api/v3/internal/management/business-partners/` creates a business partner that is not provisioned yet and has
+  no DID slot
+- `provisioned` on the business partner and on the partner list
+- Active-partner guard: while a business partner is not provisioned, every write is refused with 403
+  `partner_not_provisioned`, except ordering and paying its base registration; reads stay open
+
+### Deprecated
+
+- `POST /api/v2/internal/management/business-partners/`, which creates an active partner; use the V3 endpoint
+
 ## 4.21.9
 
 ### Fixed

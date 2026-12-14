@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.status.infrastructure.web;
 
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.status.service.StatusListEntryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,6 +37,7 @@ class StatusB2BV2Controller {
         - Decompressed bit count must be byte-aligned (size-in-bits % 8 = 0) and aligned with `bits`-per-entry
         """
     )
+    @RequireActiveBusinessPartner("#businessEntityId")
     public void updateStatusListEntry(
         @PathVariable @Parameter(
             description = "The business partner id provided by the self service api.",

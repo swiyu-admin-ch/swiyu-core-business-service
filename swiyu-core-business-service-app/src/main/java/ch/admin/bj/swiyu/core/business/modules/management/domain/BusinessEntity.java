@@ -78,10 +78,11 @@ public class BusinessEntity {
     private boolean payedForTrustVerification;
 
     /**
-     * Whether the partner may act productively. Every partner created so far is created provisioned.
+     * Whether the partner may act productively. Partners created through the old path start provisioned; partners
+     * created through V3 start unprovisioned until their base registration is provisioned.
      */
     @NotNull
-    private boolean provisioned = true;
+    private boolean provisioned;
 
     @Embedded
     private Address address;
@@ -108,9 +109,8 @@ public class BusinessEntity {
     private BusinessPartnerIdentity businessPartnerIdentity;
 
     /**
-     * Canonical constructor. Used by the V2 create path
-     * ({@code BusinessPartnerService.createBusinessPartnerV2}) with a fully populated {@link Contact}
-     * (first/last name, email, phone, correspondence language). All other constructors delegate here.
+     * Constructor for existing/demo partner data and tests: provisioned, with no pre-counted DID slots.
+     * Portal creation uses the explicit {@link #createV2} and {@link #createV3} factories.
      */
     public BusinessEntity(
         UUID id,
@@ -120,6 +120,19 @@ public class BusinessEntity {
         Address address,
         String uid
     ) {
+        this(id, entityName, contact, type, address, uid, true);
+    }
+
+    private BusinessEntity(
+        UUID id,
+        Map<String, String> entityName,
+        Contact contact,
+        BusinessPartnerType type,
+        Address address,
+        String uid,
+        boolean provisioned
+    ) {
+        this.provisioned = provisioned;
         this.id = id;
         this.entityName = entityName;
         this.contact = contact;
@@ -129,6 +142,38 @@ public class BusinessEntity {
         this.address = address;
         this.uid = uid;
         applyGovernmentalHardDeleteGuard();
+    }
+
+    /**
+     * Legacy V2 defaults: active immediately, with one paid-for DID slot.
+     * The V2 service also creates the corresponding identifier entry.
+     * @deprecated use {@link #createV3}; remove with the V2 endpoint.
+     */
+    @Deprecated(since = "4.22.1", forRemoval = true)
+    @SuppressWarnings("java:S1133") // Removed together with the legacy V2 endpoint.
+    public static BusinessEntity createV2(
+        UUID id,
+        Map<String, String> entityName,
+        Contact contact,
+        BusinessPartnerType type,
+        Address address,
+        String uid
+    ) {
+        var partner = new BusinessEntity(id, entityName, contact, type, address, uid, true);
+        partner.payedForDidSlots = 1;
+        return partner;
+    }
+
+    /** V3 defaults: unprovisioned, no paid-for DID slots; base-order delivery provides the first slot. */
+    public static BusinessEntity createV3(
+        UUID id,
+        Map<String, String> entityName,
+        Contact contact,
+        BusinessPartnerType type,
+        Address address,
+        String uid
+    ) {
+        return new BusinessEntity(id, entityName, contact, type, address, uid, false);
     }
 
     /**

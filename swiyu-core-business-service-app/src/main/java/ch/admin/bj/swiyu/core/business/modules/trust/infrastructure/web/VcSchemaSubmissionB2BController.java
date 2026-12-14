@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.CreateVcMetadataTypeDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.VcSchemaSubmissionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.vcschema.VcSchemaSubmissionService;
@@ -31,12 +32,14 @@ public class VcSchemaSubmissionB2BController {
 
     private final VcSchemaSubmissionService service;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @PreAuthorize("hasRole('vcschemasubmission', 'write')")
     @PostAuthorize("hasRoleForPartner('vcschemasubmission', 'write', returnObject.getPartnerId().toString())")
     @PostMapping("/vc-schema-submissions")
     public VcSchemaSubmissionDto createVcSchemaSubmission(@Valid @RequestBody CreateVcMetadataTypeDto request) {
         var partnerId = authSupport.getPartnerIdForRole("vcschemasubmission", "write");
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return service.createVcSchemaSubmission(request, partnerId);
     }
 

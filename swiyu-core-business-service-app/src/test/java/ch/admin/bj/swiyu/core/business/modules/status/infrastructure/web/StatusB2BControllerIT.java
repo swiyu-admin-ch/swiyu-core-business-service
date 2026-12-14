@@ -208,8 +208,8 @@ class StatusB2BControllerIT {
                     .content(StatusTestData.VALID_STATUS_LIST_VC_FROM_ISSUER_A)
                     .contentType("application/statuslist+jwt")
             )
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("The business partner does not exist in this environment."));
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("partner_not_provisioned"));
     }
 
     @Test

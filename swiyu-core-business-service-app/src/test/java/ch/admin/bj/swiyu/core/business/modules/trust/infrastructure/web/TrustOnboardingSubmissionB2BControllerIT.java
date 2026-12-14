@@ -21,7 +21,6 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -120,47 +119,6 @@ class TrustOnboardingSubmissionB2BControllerIT {
         assertThat(popList).extracting("did").containsExactlyInAnyOrder("did:example:123", "did:example:abc");
         assertThat(popList).allMatch(
             pop -> pop.status() == ProofOfPossessionStatusDto.NOT_SUPPLIED && pop.verifiedAt() == null
-        );
-    }
-
-    @Test
-    @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD, scripts = "/delete_vc_schema_submissions.sql")
-    @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD, scripts = "/delete_business_entities.sql")
-    @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD, scripts = "/insert_test_business_entities.sql")
-    @WithExtendedJeapAuthenticationToken(
-        subject = "deadbeef-0000-0000-0000-000000000000",
-        bpRoles = "deadbeef-0000-0000-0000-000000000000 = ti_@trustonboardingsubmission_#read, ti_@trustonboardingsubmission_#write"
-    )
-    void testGetProofOfPossessionsForNonExistingPartner_thenFails() throws Exception {
-        // GIVEN trust onboarding submission with dids
-        var requestDto = TrustOnboardingSubmissionRequestDto.builder()
-            .partnerId(UUID.randomUUID())
-            .entityName(entityNameLocalizedMap())
-            .entityAddress(
-                AddressDto.builder().street("Test Street").postalCode("1234").city("Test City").country("CH").build()
-            )
-            .registryIds(Map.of("UID", "CHE-123.456.789"))
-            .entityEmail("test@example.com")
-            .contactPerson(
-                ContactDto.builder()
-                    .firstName("John")
-                    .lastName("Doe")
-                    .email("john.doe@example.com")
-                    .phone("+41 79 123 45 67")
-                    .build()
-            )
-            .dids(List.of("did:example:123", "did:example:abc"))
-            .requestedPartnerType(BusinessPartnerTypeDto.BUSINESS)
-            .build();
-        trustOnboardingService.createTrustOnboardingSubmission(requestDto);
-
-        // WHEN THEN calling the endpoint
-        var result = mockMvc
-            .perform(MockMvcRequestBuilders.get(TRUST_ONBOARDING_SUBMISSION_B2B_BASE_URL + "/proof-of-possessions"))
-            .andReturn();
-        assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
-        assertThat(result.getResponse().getContentAsString()).contains(
-            "No UNSUBMITTED TrustOnboardingSubmission found for partner"
         );
     }
 

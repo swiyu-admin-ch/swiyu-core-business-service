@@ -88,6 +88,12 @@ public class RestExceptionHandler extends ResponseEntityExceptionHandler {
         );
     }
 
+    @ExceptionHandler(PartnerNotProvisionedException.class)
+    public ResponseEntity<ApiErrorDto> handlePartnerNotProvisioned(final PartnerNotProvisionedException e) {
+        log.info("Business partner not provisioned.", e);
+        return new ResponseEntity<>(toApiErrorDto(e.getErrorCode(), e.getMessage()), HttpStatus.FORBIDDEN);
+    }
+
     @ExceptionHandler(
         { ResourceNotFoundException.class, StatusListNotFoundException.class, DidEntityNotFoundException.class }
     )

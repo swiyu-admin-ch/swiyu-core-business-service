@@ -51,5 +51,9 @@ public record BusinessPartnerDto(
     BusinessPartnerIdentityDto businessPartnerIdentity,
 
     @Schema(description = "Hard delete is refused while false. Always false for governmental institutions.")
-    boolean hardDeleteAllowed
+    boolean hardDeleteAllowed,
+    @Schema(
+        description = "False until the base registration is provisioned; until then the partner may only register and pay."
+    )
+    boolean provisioned
 ) {}

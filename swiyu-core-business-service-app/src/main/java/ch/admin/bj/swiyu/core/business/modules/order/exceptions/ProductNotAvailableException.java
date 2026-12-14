@@ -13,6 +13,10 @@ public class ProductNotAvailableException extends ResourceStateConflictException
         super(message);
     }
 
+    public ProductNotAvailableException(String message, Throwable cause) {
+        super(message, cause);
+    }
+
     @Override
     public BusinessExceptionErrorCode getErrorCode() {
         return BusinessExceptionErrorCode.PRODUCT_NOT_AVAILABLE;

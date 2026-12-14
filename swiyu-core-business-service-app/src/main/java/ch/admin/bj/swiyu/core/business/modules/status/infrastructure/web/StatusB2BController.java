@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.status.infrastructure.web;
 
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryCreationDto;
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.status.service.StatusListEntryService;
@@ -30,6 +31,7 @@ class StatusB2BController {
     @PostMapping(value = "business-entities/{businessEntityId}/status-list-entries/")
     @PreAuthorize("hasRoleForPartner('status', 'write', #businessEntityId.toString())")
     @Operation(summary = "Create a new entry on the status registry to store a status list.")
+    @RequireActiveBusinessPartner("#businessEntityId")
     public StatusListEntryCreationDto createStatusListEntry(
         @PathVariable @Parameter(
             description = "The business partner id provided by the self service api.",
@@ -70,6 +72,7 @@ class StatusB2BController {
         deprecated = true,
         description = "Deprecated: Use /api/v2/status/... instead. This endpoint does not enforce Swiss profile conformity."
     )
+    @RequireActiveBusinessPartner("#businessEntityId")
     public void updateStatusListEntry(
         @PathVariable @Parameter(
             description = "The business partner id provided by the self service api.",

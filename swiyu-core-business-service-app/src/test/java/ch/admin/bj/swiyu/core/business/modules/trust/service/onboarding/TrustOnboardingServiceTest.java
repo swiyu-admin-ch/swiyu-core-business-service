@@ -1,11 +1,13 @@
 package ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding;
 
+import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.DEFAULT_ENTITY;
 import static ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
@@ -29,17 +31,19 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class TrustOnboardingServiceTest {
 
     private TrustOnboardingSubmissionRepository mockRepository;
+    private BusinessPartnerService businessPartnerService;
     private TrustOnboardingService trustOnboardingService;
 
     @BeforeEach
     void setUp() {
         mockRepository = mock(TrustOnboardingSubmissionRepository.class);
+        businessPartnerService = mock(BusinessPartnerService.class);
 
         trustOnboardingService = new TrustOnboardingService(
             mock(DomainEventPublisher.class),
             mockRepository,
             mock(TrustOnboardingSubmissionDomainService.class),
-            mock(BusinessPartnerService.class),
+            businessPartnerService,
             mock(TrustOnboardingSubmissionOnSubmitValidator.class),
             mock(ProofOfPossessionValidator.class),
             mock(PartnerDocumentService.class),
@@ -173,6 +177,20 @@ class TrustOnboardingServiceTest {
         assertThat(response.createdAt()).isNull();
         assertThat(response.submittedAt()).isNull();
         assertThat(response.updatedAt()).isNull();
+    }
+
+    /** A request without a partner type takes the one the partner has in the database, not the BUSINESS fallback. */
+    @Test
+    void createTrustOnboardingSubmissionWithoutRequestedPartnerType_usesThePartnerTypeOfThePartner() {
+        when(businessPartnerService.getBusinessPartnerType(DEFAULT_ENTITY)).thenReturn(
+            BusinessPartnerTypeDto.GOVERNMENTAL_INSTITUTION
+        );
+        when(mockRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var request = trustOnboardingSubmissionRequestDtoWithoutPartnerType();
+        var response = trustOnboardingService.createTrustOnboardingSubmission(request);
+
+        assertThat(response.businessPartnerType()).isEqualTo(BusinessPartnerTypeDto.GOVERNMENTAL_INSTITUTION);
     }
 
     @Test

@@ -295,6 +295,7 @@ class PaymentReceiptPdfServiceTest {
             null,
             null,
             null,
+            true,
             true
         );
     }

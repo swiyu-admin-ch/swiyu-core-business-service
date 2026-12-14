@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.AuditorAware;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 /**
  * Holds all necessary configurations for sliced @DataJpaTest integration tests which are common to all.
@@ -30,6 +31,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Import({ TestRepositories.class, FlywayMigrationConfiguration.class, CorePersistenceConfig.class })
 @AutoConfigureTracing // since audit publisher uses trace-id
 @EnableJpaAuditing
+@EnableTransactionManagement(proxyTargetClass = true)
 @AutoConfigureJson
 @EnableConfigurationProperties(
     {

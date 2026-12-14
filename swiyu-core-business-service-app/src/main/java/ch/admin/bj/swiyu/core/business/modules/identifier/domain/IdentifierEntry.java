@@ -49,9 +49,8 @@ public class IdentifierEntry {
         this.increaseUploadCount();
     }
 
-    public void updateDidAndDeactivate(String did) {
+    public void deactivate() {
         this.status = IdentifierStatus.USER_DEACTIVATED;
-        this.did = did;
         this.increaseUploadCount();
     }
 

@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.core.business.modules.management.infrastructure.web;
 import ch.admin.bit.jeap.security.resource.token.JeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerAllowHardDeleteDto;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerDto;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerListItemDto;
@@ -38,6 +39,9 @@ class BusinessPartnerInternalV2Controller {
     private final BusinessPartnerService businessPartnerService;
     private final AuthSupport authSupport;
 
+    /**
+     * @deprecated Use the V3 endpoint in {@link BusinessPartnerInternalV3Controller}, which creates an unprovisioned partner.
+     */
     @PreAuthorize("isAuthenticated()") // any user that is logged in can register an organization
     @PostMapping("")
     @ResponseStatus(HttpStatus.CREATED)
@@ -59,7 +63,14 @@ class BusinessPartnerInternalV2Controller {
             schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
         )
     )
-    @Operation(summary = "Create a new business entity controlled by the signed in user.")
+    @Operation(
+        summary = "Create a new business entity controlled by the signed in user.",
+        description = "Deprecated: use POST /api/v3/internal/management/business-partners/, which creates the partner " +
+            "unprovisioned.",
+        deprecated = true
+    )
+    @Deprecated(since = "4.22.0", forRemoval = true)
+    @SuppressWarnings("java:S1133") // remove with EID-7408
     public BusinessPartnerDto createBusinessPartner(
         JeapAuthenticationToken token,
         @RequestBody @Valid CreatePartnerDto createPartnerDto
@@ -119,6 +130,7 @@ class BusinessPartnerInternalV2Controller {
         description = "If the partner's identity is ACTIVE (trusted), only address and contact can be updated. " +
             "Name and uid can only be changed while the identity is not yet ACTIVE."
     )
+    @RequireActiveBusinessPartner("#id")
     public BusinessPartnerDto updateBusinessPartner(
         @PathVariable @Valid UUID id,
         @RequestBody @Valid BusinessPartnerUpdateDto updateDto

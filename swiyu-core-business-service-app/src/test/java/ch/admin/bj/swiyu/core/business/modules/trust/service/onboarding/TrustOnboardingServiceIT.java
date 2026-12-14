@@ -18,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import ch.admin.bit.jeap.security.resource.token.JeapAuthenticationToken;
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
 import ch.admin.bj.swiyu.antivirus.client.api.ScanApi;
 import ch.admin.bj.swiyu.antivirus.client.model.ScanResult;
@@ -77,7 +76,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
@@ -135,12 +133,6 @@ class TrustOnboardingServiceIT {
     @Autowired
     BusinessPartnerService businessPartnerService;
 
-    private static String lookupPamsAdminUserUid() {
-        return (
-            (JeapAuthenticationToken) SecurityContextHolder.getContext().getAuthentication()
-        ).getPreferredUsername();
-    }
-
     @BeforeEach
     void setup() {
         repos.truncateTables();
@@ -190,6 +182,44 @@ class TrustOnboardingServiceIT {
         var secondResultDto = service.createTrustOnboardingSubmission(request);
         assertEquals(resultDto.id(), secondResultDto.id());
         assertEquals(1, repos.trustOnboardingSubmission.count());
+    }
+
+    /**
+     * A registration whose request carries no partner type takes the type the partner has in the database. The old
+     * fallback was BUSINESS, which silently registered a governmental partner as a business.
+     */
+    @Test
+    void createTrustOnboardingSubmission_usesThePartnerTypeOfThePartnerWhenTheRequestOmitsIt() {
+        // GIVEN a GOVERNMENTAL_INSTITUTION partner and a registration request without a requested partner type
+        var request = trustOnboardingSubmissionRequestDtoWithoutPartnerType();
+        assertEquals(ENTITY_A, request.partnerId());
+        assertEquals(
+            BusinessPartnerTypeDto.GOVERNMENTAL_INSTITUTION,
+            businessPartnerService.getBusinessPartnerType(ENTITY_A)
+        );
+
+        // WHEN creating the submission
+        var resultDto = service.createTrustOnboardingSubmission(request);
+
+        // THEN the submission carries the type of the partner, not BUSINESS
+        assertEquals(BusinessPartnerTypeDto.GOVERNMENTAL_INSTITUTION, resultDto.businessPartnerType());
+        var persisted = repos.trustOnboardingSubmission.findById(resultDto.id()).orElseThrow();
+        assertEquals(GOVERNMENTAL_INSTITUTION, persisted.getRequestedPartnerType());
+    }
+
+    /** A partner type the request carries is taken as it is - the one of the partner is not consulted instead. */
+    @Test
+    void createTrustOnboardingSubmission_keepsThePartnerTypeOfTheRequestWhenItCarriesOne() {
+        // GIVEN a GOVERNMENTAL_INSTITUTION partner and a registration request that asks for BUSINESS
+        var request = trustOnboardingSubmissionRequestDto();
+
+        // WHEN creating the submission
+        var resultDto = service.createTrustOnboardingSubmission(request);
+
+        // THEN the requested type wins over the one of the partner
+        assertEquals(BusinessPartnerTypeDto.BUSINESS, resultDto.businessPartnerType());
+        var persisted = repos.trustOnboardingSubmission.findById(resultDto.id()).orElseThrow();
+        assertEquals(BusinessPartnerType.BUSINESS, persisted.getRequestedPartnerType());
     }
 
     @Test
@@ -1058,13 +1088,8 @@ class TrustOnboardingServiceIT {
     @Test
     void markAsSucceeded_succeeds() {
         // GIVEN
-        var businessEntity = businessPartnerService.createBusinessPartnerV2(
-            BusinessEntityTestData.createPartnerDto(),
-            lookupPamsAdminUserUid()
-        );
-        var submission = repos.trustOnboardingSubmission.save(
-            trustOnboardingSubmission(UUID.randomUUID(), businessEntity.id())
-        );
+        var partnerId = ENTITY_B;
+        var submission = repos.trustOnboardingSubmission.save(trustOnboardingSubmission(UUID.randomUUID(), partnerId));
 
         service.markAsSucceeded(submission.getId());
 
@@ -1073,17 +1098,13 @@ class TrustOnboardingServiceIT {
         // The partner's contact is refreshed from the submission before the email goes out, so the
         // recipient is the contact person the partner has after the successful onboarding - verified in
         // markAsSucceeded_updatesBusinessPartnerWithSubmissionDetails.
-        verify(emailCommandPublisher).trustRegistrationSucceeded(businessEntity.id());
+        verify(emailCommandPublisher).trustRegistrationSucceeded(partnerId);
     }
 
     @Test
     void markAsSucceeded_updatesBusinessPartnerWithSubmissionDetails() {
         // GIVEN
-        var businessEntity = businessPartnerService.createBusinessPartnerV2(
-            BusinessEntityTestData.createPartnerDto(),
-            lookupPamsAdminUserUid()
-        );
-        var partnerId = businessEntity.id();
+        var partnerId = ENTITY_B;
 
         var submission = TrustOnboardingSubmissionTestData.trustOnboardingSubmission(UUID.randomUUID(), partnerId);
         var newNameLocalizedMap = Map.of("default", "New Name default", "de-CH", "New Name DE", "fr-CH", "New Name FR");
@@ -1745,11 +1766,7 @@ class TrustOnboardingServiceIT {
 
     @Test
     void markAsSucceeded_succeededSendsTypeAppropriateEmail() {
-        var businessEntity = businessPartnerService.createBusinessPartnerV2(
-            BusinessEntityTestData.createPartnerDto(),
-            lookupPamsAdminUserUid()
-        );
-        var partnerId = businessEntity.id();
+        var partnerId = ENTITY_B;
         var sub = trustOnboardingSubmission(UUID.randomUUID(), partnerId, TrustOnboardingSubmissionType.RENEWAL);
         sub.updateForTypeRenewal(null, "old@example.com", Contact.of("contact@example.com", "+41791234567"), List.of());
         sub.markAsSubmitted();

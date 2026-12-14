@@ -67,6 +67,14 @@ public class TrustOnboardingSubmissionTestData {
         return trustOnboardingSubmissionRequestDtoBuilder().registryIds(emptyMap()).build();
     }
 
+    /**
+     * A request that carries no requested partner type, as the portal sends it when the partner type is not part of the
+     * form. The submission has to take the type the partner has in the database.
+     */
+    public static TrustOnboardingSubmissionRequestDto trustOnboardingSubmissionRequestDtoWithoutPartnerType() {
+        return trustOnboardingSubmissionRequestDtoBuilder().requestedPartnerType(null).build();
+    }
+
     public static TrustOnboardingSubmissionRequestDto trustOnboardingSubmissionRequestDtoWithOnlyPartnerId(
         UUID partnerId
     ) {

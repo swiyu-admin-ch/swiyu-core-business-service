@@ -6,9 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.querydsl.ListQuerydslPredicateExecutor;
-import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, UUID>, ListQuerydslPredicateExecutor<Order> {
     boolean existsByBusinessPartnerId(UUID businessPartnerId);
@@ -30,13 +28,6 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, ListQueryds
         UUID trustOnboardingSubmissionId,
         OrderStatus status
     );
-
-    /**
-     * Serializes placing orders of one partner and product until the transaction ends. Needed because a free order
-     * is SETTLED at once, which the unique index on PAYMENT_REQUIRED does not cover.
-     */
-    @Query(value = "select 1 from pg_advisory_xact_lock(hashtextextended(:key, 0))", nativeQuery = true)
-    int lockForPlacingOrder(@Param("key") String key);
 
     void deleteByBusinessPartnerId(UUID businessPartnerId);
 }

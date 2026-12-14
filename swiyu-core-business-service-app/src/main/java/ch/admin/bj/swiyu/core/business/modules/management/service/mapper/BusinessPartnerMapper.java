@@ -67,7 +67,8 @@ public class BusinessPartnerMapper {
             maxDateForTrustVerificationStatus,
             toContactDto(source.getContact()),
             toBusinessPartnerIdentityDto(source.getBusinessPartnerIdentity()),
-            source.isHardDeleteAllowed()
+            source.isHardDeleteAllowed(),
+            source.isProvisioned()
         );
     }
 
@@ -92,7 +93,8 @@ public class BusinessPartnerMapper {
             source.getAuditMetadata().getLastModifiedAt(),
             trustStatus,
             maxDateForTrustVerificationStatus,
-            source.isHardDeleteAllowed()
+            source.isHardDeleteAllowed(),
+            source.isProvisioned()
         );
     }
 

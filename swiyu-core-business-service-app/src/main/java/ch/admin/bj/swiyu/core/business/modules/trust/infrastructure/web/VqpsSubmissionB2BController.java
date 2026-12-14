@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 import ch.admin.bj.swiyu.core.business.common.exceptions.VqpsPublicationFailedException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.VqpsPublicationTimeoutException;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.VqpsSubmissionB2BDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.VqpsSubmissionCreateRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.vqps.VqpsPublicationAwaiter;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
 public class VqpsSubmissionB2BController {
 
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
     private final VqpsPublicationAwaiter publicationAwaiter;
     private final VqpsSubmissionService vqpsSubmissionService;
 
@@ -45,6 +47,7 @@ public class VqpsSubmissionB2BController {
     @PostMapping("/vqps-submissions")
     public VqpsSubmissionB2BDto createVqpsSubmission(@Valid @RequestBody VqpsSubmissionCreateRequestDto request) {
         var partnerId = authSupport.getPartnerIdForRole("vqpssubmission", "write");
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         var submission = vqpsSubmissionService.createVqpsSubmission(request, partnerId);
         if (request.waitForPublication()) {
             log.info(

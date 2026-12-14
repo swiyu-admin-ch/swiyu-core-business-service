@@ -22,6 +22,7 @@ import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityVi
 import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.HardDeleteNotAllowedException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.common.security.BusinessPartnerProvisioningLookup;
 import ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil;
 import ch.admin.bj.swiyu.core.business.common.trust.BusinessPartnerEventPublisher;
 import ch.admin.bj.swiyu.core.business.common.trust.BusinessPartnerIdentitySnapshot;
@@ -58,7 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @AllArgsConstructor
 @Service
-public class BusinessPartnerService {
+public class BusinessPartnerService implements BusinessPartnerProvisioningLookup {
 
     private static final String BUSINESS_PARTNER_WITH_ID_S_NOT_FOUND = "Business partner with id '%s' not found.";
     private static final int PUBLISH_PAGE_SIZE = 500;
@@ -155,18 +156,20 @@ public class BusinessPartnerService {
         };
     }
 
+    /**
+     * Creates an active partner with one DID slot, as before payment existed.
+     *
+     * @deprecated replaced by {@link #createBusinessPartnerV3}, which creates the partner unprovisioned
+     */
+    @Deprecated(since = "4.22.0", forRemoval = true)
+    @SuppressWarnings("java:S1133") // remove with EID-7408
     @Transactional
     public BusinessPartnerDto createBusinessPartnerV2(CreatePartnerDto request, String pamsUserAdminDirUid) {
-        log.info(
-            "Creating new business partner (V2) with name '{}' and contact email '{}'",
-            request.name(),
-            request.contact().email()
-        );
-
+        log.info("Creating V2 business partner with name '{}'", request.name());
         if (!hasText(pamsUserAdminDirUid)) {
             throw new IllegalArgumentException("Missing PAMS Admin User UID for creating Business partner");
         }
-        var businessPartner = new BusinessEntity(
+        var businessPartner = BusinessEntity.createV2(
             UUID.randomUUID(),
             LocalizedMapUtil.fromSingleName(request.name()),
             toContact(request.contact()),
@@ -174,10 +177,35 @@ public class BusinessPartnerService {
             toAddress(request.address()),
             request.uid()
         );
-        // this will likely move to its own method once we have payment support. See feature: EIDARTFE-1297
-        businessPartner.addPayedForDidSlots(1);
-        businessPartner = businessPartnerRepository.save(businessPartner); // Needs flush for DB Data integrity
+        businessPartner = businessPartnerRepository.save(businessPartner);
         identifierEntryService.createIdentifierEntry(businessPartner.getId());
+        businessPartnerRepository.flush();
+        auditPublisher.businessPartnerRegistered(
+            businessPartner.getId().toString(),
+            String.valueOf(businessPartner.getVersion()),
+            AuditMapper.toAuditJson(businessPartner)
+        );
+        publishBusinessPartnerUpdatedEventFor(businessPartner.getId());
+        pamsClient.createBusinessPartner(businessPartner, pamsUserAdminDirUid);
+        return toBusinessPartnerDto(businessPartner);
+    }
+
+    /** Creates an unprovisioned partner without a DID slot; base-order delivery activates it. */
+    @Transactional
+    public BusinessPartnerDto createBusinessPartnerV3(CreatePartnerDto request, String pamsUserAdminDirUid) {
+        log.info("Creating V3 business partner with name '{}'", request.name());
+        if (!hasText(pamsUserAdminDirUid)) {
+            throw new IllegalArgumentException("Missing PAMS Admin User UID for creating Business partner");
+        }
+        var businessPartner = BusinessEntity.createV3(
+            UUID.randomUUID(),
+            LocalizedMapUtil.fromSingleName(request.name()),
+            toContact(request.contact()),
+            toBusinessPartnerType(request.partnerType()),
+            toAddress(request.address()),
+            request.uid()
+        );
+        businessPartner = businessPartnerRepository.save(businessPartner);
         businessPartnerRepository.flush();
         auditPublisher.businessPartnerRegistered(
             businessPartner.getId().toString(),
@@ -620,13 +648,11 @@ public class BusinessPartnerService {
         return GOVERNMENTAL_INSTITUTION.equals(partnerType);
     }
 
-    /** Whether the partner may act productively, i.e. its base registration is provisioned. */
+    /** Whether the partner exists and its base registration is provisioned. Unknown partners are not provisioned. */
+    @Override
     @Transactional(readOnly = true)
     public boolean isProvisioned(UUID partnerId) {
-        return businessPartnerRepository
-            .findById(partnerId)
-            .map(BusinessEntity::isProvisioned)
-            .orElseThrow(throwNotFoundException(partnerId));
+        return businessPartnerRepository.findProvisionedById(partnerId).orElse(false);
     }
 
     @Transactional(readOnly = true)

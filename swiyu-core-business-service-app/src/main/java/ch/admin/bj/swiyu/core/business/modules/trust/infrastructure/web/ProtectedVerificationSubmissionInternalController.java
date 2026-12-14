@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.features.FeaturesProperties;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.protectedverification.ProtectedVerificationSubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ public class ProtectedVerificationSubmissionInternalController {
     private final AuthSupport authSupport;
 
     @PostMapping
+    @RequireActiveBusinessPartner("#submission.partnerId()")
     @PreAuthorize("hasRoleForPartner('protectedverificationsubmission','write', #submission.partnerId())")
     @ApiResponse(responseCode = "200", description = "Success")
     @ApiResponse(

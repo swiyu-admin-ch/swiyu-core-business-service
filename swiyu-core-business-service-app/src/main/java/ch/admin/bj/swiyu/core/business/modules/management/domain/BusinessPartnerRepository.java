@@ -4,6 +4,7 @@ import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
 import ch.admin.bj.swiyu.core.business.common.email.ExpiringPartnerIdentity;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface BusinessPartnerRepository extends JpaRepository<BusinessEntity, UUID> {
     long countByType(BusinessPartnerType type);
+
+    /** Only the provisioned flag: the active-partner guard asks on every write. */
+    @Query("SELECT b.provisioned FROM BusinessEntity b WHERE b.id = :id")
+    Optional<Boolean> findProvisionedById(@Param("id") UUID id);
 
     /**
      * Fetches the {@link BusinessPartnerIdentity} in the same query - it is loaded eagerly and would

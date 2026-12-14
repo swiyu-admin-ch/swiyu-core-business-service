@@ -9,6 +9,7 @@ import static ch.admin.bj.swiyu.core.business.modules.management.service.mapper.
 import static ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDocumentTypeDto.TRUST_ONBOARDING_DECLARATION_OF_INTENT;
 import static ch.admin.bj.swiyu.core.business.modules.trust.service.mapper.TrustOnboardingMapper.*;
 
+import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
 import ch.admin.bj.swiyu.core.business.common.api.LanguageDto;
 import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
@@ -199,7 +200,8 @@ public class TrustOnboardingService {
         if (submissionType.isProfileChangeOrRenewal()) {
             submission = createProfileChangeOrRenewalSubmission(request, submissionType);
         } else {
-            submission = createRegistrationSubmission(request);
+            var dbPartnerType = businessPartnerService.getBusinessPartnerType(request.getPartnerId());
+            submission = createRegistrationSubmission(request, dbPartnerType);
         }
         return toTrustOnboardingsSubmissionDto(submission);
     }
@@ -561,7 +563,10 @@ public class TrustOnboardingService {
         }
     }
 
-    private TrustOnboardingSubmission createRegistrationSubmission(TrustOnboardingSubmissionRequestDto request) {
+    private TrustOnboardingSubmission createRegistrationSubmission(
+        TrustOnboardingSubmissionRequestDto request,
+        BusinessPartnerTypeDto dbPartnerType
+    ) {
         TrustOnboardingSubmission submission;
         String uid = null;
         if (request.registryIds() != null && request.registryIds().containsKey("UID")) {
@@ -578,7 +583,10 @@ public class TrustOnboardingService {
                 uid,
                 true,
                 toProofOfPossession(request.dids()),
-                toBusinessPartnerType(request.requestedPartnerType()),
+                // when the request carries no partner type, take the one stored for the partner
+                request.requestedPartnerType() != null
+                    ? toBusinessPartnerType(request.requestedPartnerType())
+                    : toBusinessPartnerType(dbPartnerType),
                 toSigningRule(request.signingRule()),
                 toSignatories(request.signatories())
             )

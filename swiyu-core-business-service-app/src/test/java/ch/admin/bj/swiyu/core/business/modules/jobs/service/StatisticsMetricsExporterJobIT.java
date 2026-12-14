@@ -44,7 +44,7 @@ class StatisticsMetricsExporterJobIT {
 
     private static IdentifierEntry deactivated(UUID id, UUID partnerId) {
         var entry = new IdentifierEntry(id, partnerId);
-        entry.updateDidAndDeactivate("did:tdw:" + id);
+        entry.deactivate();
         return entry;
     }
 

@@ -94,6 +94,14 @@ class BusinessPartnerInternalV2ControllerIT {
         assertThat(response.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
         var businessPartnerDto = toBusinessPartnerDto(response.getResponse().getContentAsString());
         assertThat(businessPartnerDto).isNotNull();
+        assertThat(businessPartnerDto.provisioned()).isTrue();
+        assertThat(businessPartnerDto.hardDeleteAllowed()).isTrue();
+        var partnerId = businessPartnerDto.id();
+        assertThat(repos.businessPartner.findById(partnerId).orElseThrow().getPayedForDidSlots()).isEqualTo(1);
+        Mockito.verify(identifierEntryService).createIdentifierEntry(partnerId);
+        Mockito.verify(domainEventPublisher).publishTiBusinessPartnerUpdatedEvent(
+            Mockito.argThat(event -> event.getPayload().getBusinessPartnerId().equals(partnerId))
+        );
         // EID-6618: contact first/last name and correspondence language are persisted from the nested contact
         assertThat(businessPartnerDto.contact()).isNotNull();
         assertThat(businessPartnerDto.contact().firstName()).isEqualTo("John");
@@ -125,6 +133,7 @@ class BusinessPartnerInternalV2ControllerIT {
             .andReturn();
         var businessPartnerDto = toBusinessPartnerDto(response.getResponse().getContentAsString());
         assertThat(businessPartnerDto).isNotNull();
+        assertThat(businessPartnerDto.hardDeleteAllowed()).isFalse();
     }
 
     @Test

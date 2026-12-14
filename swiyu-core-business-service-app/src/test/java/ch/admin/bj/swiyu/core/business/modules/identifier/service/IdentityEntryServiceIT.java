@@ -238,7 +238,7 @@ class IdentityEntryServiceIT {
 
         // status = user_deactivated -> upload must not be possible
         var identifierEntry = repos.identifierEntry.findById(identifierEntryId).orElseThrow();
-        identifierEntry.updateDidAndDeactivate(identifierEntry.getDid());
+        identifierEntry.deactivate();
         repos.identifierEntry.saveAndFlush(identifierEntry);
         repos.commit();
 
@@ -296,7 +296,7 @@ class IdentityEntryServiceIT {
 
         // status = user_deactivated -> upload must not be possible
         var identifierEntry = repos.identifierEntry.findById(identifierEntryId).orElseThrow();
-        identifierEntry.updateDidAndDeactivate(identifierEntry.getDid());
+        identifierEntry.deactivate();
         repos.identifierEntry.saveAndFlush(identifierEntry);
         repos.commit();
 

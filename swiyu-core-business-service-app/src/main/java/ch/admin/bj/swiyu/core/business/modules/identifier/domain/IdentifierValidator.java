@@ -4,6 +4,7 @@ import static ch.admin.bj.swiyu.core.business.common.did.DidUtil.detectDidMethod
 
 import ch.admin.bj.swiyu.core.business.common.did.DidMethod;
 import ch.admin.bj.swiyu.core.business.common.did.DidUtil;
+import ch.admin.bj.swiyu.core.business.common.exceptions.DidDeactivatedException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.MaxSizeApiException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.identifier.exceptions.IdentifierValidationFailedException;
@@ -67,12 +68,12 @@ public class IdentifierValidator {
                 }
             }
         }
-
-        validateDidDoc(entry, didLog);
-
         if (entry.getUploadCount() > 0) {
             validateDidLogIsNotForked(entry.getId(), didLog);
         }
+
+        // this needs to happen as last validation as it may throw a DIDDeactivated exception
+        validateDidDoc(entry, didLog);
     }
 
     private void validateDidLogIsNotForked(UUID identifierId, String didLog) {
@@ -179,6 +180,9 @@ public class IdentifierValidator {
                 throw ex;
             }
             if (e instanceof MaxSizeApiException ex) {
+                throw ex;
+            }
+            if (e instanceof DidDeactivatedException ex) {
                 throw ex;
             }
             throw new IdentifierValidationFailedException(e.getMessage(), e);

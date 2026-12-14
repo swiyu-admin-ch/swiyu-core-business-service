@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.identifier.infrastructure.web;
 
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
@@ -51,6 +52,7 @@ class IdentifierB2BController {
     @PostMapping(value = "business-entities/{partnerId}/identifier-entries/")
     @PreAuthorize("hasRoleForPartner('identifier', 'write', #partnerId.toString())")
     @Operation(summary = "Create a new entry on the identifier registry to store a did:tdw including key material.")
+    @RequireActiveBusinessPartner("#partnerId")
     public IdentifierEntryDto createIdentifierEntry(
         @PathVariable @Parameter(
             description = "The business partner id provided by the self service api.",
@@ -66,6 +68,7 @@ class IdentifierB2BController {
     )
     @PreAuthorize("hasRoleForPartner('identifier', 'write', #partnerId.toString())")
     @Operation(summary = "Update the entry on the identifier registry to store an updated did:tdw.")
+    @RequireActiveBusinessPartner("#partnerId")
     public void updateIdentifierEntry(
         @PathVariable @Parameter(
             description = "The business partner id provided by the self service api.",

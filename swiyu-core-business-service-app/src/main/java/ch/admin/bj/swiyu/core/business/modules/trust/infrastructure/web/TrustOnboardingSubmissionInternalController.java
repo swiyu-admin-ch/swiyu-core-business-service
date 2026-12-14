@@ -1,6 +1,8 @@
 package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,8 +35,10 @@ public class TrustOnboardingSubmissionInternalController {
 
     private final TrustOnboardingService trustOnboardingService;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @PostMapping
+    @RequireActiveBusinessPartner("#submission.partnerId()")
     @PreAuthorize("hasRoleForPartner('trustonboardingsubmission','write', #submission.partnerId().toString())")
     @ApiResponse(responseCode = "200", description = "Success")
     @ApiResponse(
@@ -116,7 +120,8 @@ public class TrustOnboardingSubmissionInternalController {
         @PathVariable @Valid UUID id,
         @Valid @RequestBody TrustOnboardingSubmissionRequestDto submission
     ) {
-        validateWritePermission(id);
+        var partnerId = validateWritePermission(id);
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return trustOnboardingService.updateTrustOnboardingSubmission(id, submission);
     }
 
@@ -156,13 +161,16 @@ public class TrustOnboardingSubmissionInternalController {
         )
     )
     public void submit(@PathVariable @Valid UUID id, @Valid @RequestBody TrustOnboardingSubmitRequestDto submission) {
-        validateWritePermission(id);
+        var partnerId = validateWritePermission(id);
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         trustOnboardingService.submit(id, submission);
     }
 
     @SuppressWarnings("java:S1192") // ignore string literal duplication issue for auth checks
-    private void validateWritePermission(UUID trustOnboardingSubmissionId) throws AccessDeniedException {
+    /** Returns the partner of the submission, so the caller can apply the active-partner guard. */
+    private UUID validateWritePermission(UUID trustOnboardingSubmissionId) throws AccessDeniedException {
         var partnerId = trustOnboardingService.getTrustOnboardingSubmission(trustOnboardingSubmissionId).partnerId();
         authSupport.validateHasRoleForPartner("trustonboardingsubmission", "write", partnerId);
+        return partnerId;
     }
 }

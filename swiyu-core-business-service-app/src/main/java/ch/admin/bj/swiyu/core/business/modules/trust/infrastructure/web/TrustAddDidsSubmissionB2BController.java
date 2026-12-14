@@ -1,6 +1,7 @@
 package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionCreateRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionResponseDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionUpdateRequestDto;
@@ -27,6 +28,7 @@ public class TrustAddDidsSubmissionB2BController {
 
     private final TrustAdditionalDidsService trustAdditionalDidsService;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @PostMapping
     @PreAuthorize("hasRole('trustonboardingsubmission', 'write')")
@@ -35,6 +37,7 @@ public class TrustAddDidsSubmissionB2BController {
         @Valid @RequestBody TrustAdditionalDidsSubmissionCreateRequestDto dto
     ) {
         var partnerId = authSupport.getPartnerIdForRole(ROLE_NAME, "write");
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return trustAdditionalDidsService.createSubmission(partnerId, dto);
     }
 
@@ -54,6 +57,7 @@ public class TrustAddDidsSubmissionB2BController {
         @Valid @RequestBody TrustAdditionalDidsSubmissionUpdateRequestDto dto
     ) {
         var partnerId = authSupport.getPartnerIdForRole(ROLE_NAME, "write");
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return trustAdditionalDidsService.submitWithProofsOfPossession(trustAddDidsSubmissionId, partnerId, dto);
     }
 }

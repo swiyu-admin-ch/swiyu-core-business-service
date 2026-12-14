@@ -42,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
@@ -133,13 +134,13 @@ class OrderServiceIT {
 
     @Test
     void placeOrder_twoConcurrentClicksOnAFreeOrder_placeExactlyOneOrder() throws Exception {
-        // a free order is SETTLED at once, which the unique index on PAYMENT_REQUIRED does not cover
+        // The database index also protects free orders until delivery; the controller translates the conflict.
         var latch = new CountDownLatch(1);
         Callable<Object> click = () -> {
             latch.await();
             try {
                 return orderService.placeOrder(governmentalPartnerId, ADDITIONAL_DID);
-            } catch (ProductNotAvailableException e) {
+            } catch (ProductNotAvailableException | DataIntegrityViolationException e) {
                 return e;
             }
         };
@@ -154,7 +155,13 @@ class OrderServiceIT {
                 outcomes.add(getResult(result));
             }
 
-            assertThat(outcomes).filteredOn(ProductNotAvailableException.class::isInstance).hasSize(1);
+            assertThat(outcomes)
+                .filteredOn(
+                    outcome ->
+                        outcome instanceof ProductNotAvailableException ||
+                        outcome instanceof DataIntegrityViolationException
+                )
+                .hasSize(1);
         } finally {
             executor.shutdown();
         }

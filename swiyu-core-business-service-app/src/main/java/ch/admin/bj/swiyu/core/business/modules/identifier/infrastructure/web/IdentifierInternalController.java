@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.identifier.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.api.IdentifierUpdateRequestDto;
 import ch.admin.bj.swiyu.core.business.common.demodata.DemoDataConstants;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryLimitsDto;
@@ -101,6 +102,7 @@ public class IdentifierInternalController {
     @PostMapping("/{partnerId}/identifier/{identifierId}/description")
     @PreAuthorize("hasRoleForPartner('identifier', 'write', #partnerId.toString())")
     @Operation(summary = "Update description of a specific identifier entry of partner")
+    @RequireActiveBusinessPartner("#partnerId")
     public void updateIdentifierDescription(
         @PathVariable UUID partnerId,
         @PathVariable UUID identifierId,

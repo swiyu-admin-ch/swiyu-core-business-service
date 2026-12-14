@@ -5,6 +5,7 @@ import ch.admin.bj.swiyu.core.business.common.api.LanguageDto;
 import ch.admin.bj.swiyu.core.business.common.demodata.DemoDataConstants;
 import ch.admin.bj.swiyu.core.business.common.infrastructure.web.controller.RestExceptionMapper;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.documents.api.TrustOnboardingSubmissionDocumentDto;
 import ch.admin.bj.swiyu.core.business.modules.documents.api.TrustOnboardingSubmissionDocumentListItemDto;
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
@@ -48,6 +49,7 @@ public class TrustOnboardingSubmissionDocumentsInternalController {
     private final TrustOnboardingService trustOnboardingService;
     private final PartnerDocumentService partnerDocumentService;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @PreAuthorize("hasRole('trustonboardingsubmission','read')")
     @GetMapping
@@ -109,7 +111,8 @@ public class TrustOnboardingSubmissionDocumentsInternalController {
         ) @PathVariable @Valid UUID trustOnboardingSubmissionId,
         @ModelAttribute @Valid TrustOnboardingSubmissionDocumentUploadRequestDto request
     ) {
-        validateWritePermission(trustOnboardingSubmissionId);
+        var partnerId = validateWritePermission(trustOnboardingSubmissionId);
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return trustOnboardingService.uploadTrustOnboardingSubmissionDocument(trustOnboardingSubmissionId, request);
     }
 
@@ -145,7 +148,8 @@ public class TrustOnboardingSubmissionDocumentsInternalController {
         ) @PathVariable @Valid UUID trustOnboardingSubmissionId,
         @PathVariable @Valid UUID documentId
     ) {
-        validateWritePermission(trustOnboardingSubmissionId);
+        var partnerId = validateWritePermission(trustOnboardingSubmissionId);
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         trustOnboardingService.deleteTrustOnboardingSubmissionDocument(trustOnboardingSubmissionId, documentId);
     }
 
@@ -166,9 +170,11 @@ public class TrustOnboardingSubmissionDocumentsInternalController {
         );
     }
 
-    private void validateWritePermission(UUID trustOnboardingSubmissionId) throws AccessDeniedException {
+    /** Returns the partner of the submission, so the caller can apply the active-partner guard. */
+    private UUID validateWritePermission(UUID trustOnboardingSubmissionId) throws AccessDeniedException {
         var partnerId = trustOnboardingService.getTrustOnboardingSubmission(trustOnboardingSubmissionId).partnerId();
         authSupport.validateHasRoleForPartner("trustonboardingsubmission", "write", partnerId);
+        return partnerId;
     }
 
     private UUID validateReadPermission(UUID trustOnboardingSubmissionId) throws AccessDeniedException {

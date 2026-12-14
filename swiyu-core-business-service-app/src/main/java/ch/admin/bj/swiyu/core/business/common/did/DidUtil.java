@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.common.did;
 
+import ch.admin.bj.swiyu.core.business.common.exceptions.DidDeactivatedException;
 import ch.admin.eid.did_sidekicks.DidDoc;
 import ch.admin.eid.didresolver.Did;
 import ch.admin.eid.didresolver.DidResolveException;
@@ -90,7 +91,7 @@ public class DidUtil {
         return did;
     }
 
-    public static DidDoc getDidDoc(String didLog) throws DidResolveException {
+    public static DidDoc getDidDoc(String didLog) throws DidResolveException, DidDeactivatedException {
         // didresolver >= 2.8.x requires that the DID string passed to new Did("...") exactly matches
         // the id field in the resolved DID document. Before that, we passed a placeholder
         // ("url.not.required") which no longer works. We therefore extract the real DID from the
@@ -102,8 +103,15 @@ public class DidUtil {
             throw new IllegalArgumentException("Cannot parse first DIDLog entry", e);
         }
         var method = detectDidMethod(didLog);
-        try (var did = new Did(extractDid(method, firstEntry))) {
-            return did.resolveAll(didLog).getDidDoc();
+        try {
+            try (var did = new Did(extractDid(method, firstEntry))) {
+                return did.resolveAll(didLog).getDidDoc();
+            }
+        } catch (DidResolveException e) {
+            if (e.getMessage().compareTo("invalid DID document: Document has been deactivated.") == 0) {
+                throw new DidDeactivatedException("DID is deactivated", e);
+            }
+            throw e;
         }
     }
 

@@ -132,32 +132,49 @@ class BusinessPartnerServiceIT {
     }
 
     @Test
-    void createBusinessPartnerV2() {
-        // GIVEN
-        var createBusinessEntityDto = new CreatePartnerDto(
-            "Hallo Welt AG",
+    void createBusinessPartnerV3_startsUnprovisionedWithoutSlot() {
+        var request = new CreatePartnerDto(
+            "New Partner AG",
             BusinessPartnerTypeDto.BUSINESS,
             "uid",
             BusinessEntityTestData.someAddressDto(),
             BusinessEntityTestData.someContactDto()
         );
-        // WHEN
-        var businessEntity = businessPartnerService.createBusinessPartnerV2(
-            createBusinessEntityDto,
-            lookupPamsAdminUserUid()
-        );
-        // THEN
-        assertThat(businessEntity).isNotNull();
-        assertThat(businessEntity.id()).isNotNull();
-        // non-governmental partners start armed for hard delete
-        assertThat(businessEntity.hardDeleteAllowed()).isTrue();
+        var partner = businessPartnerService.createBusinessPartnerV3(request, lookupPamsAdminUserUid());
+        assertThat(partner.provisioned()).isFalse();
+        assertThat(partner.hardDeleteAllowed()).isTrue();
+        assertThat(repos.businessPartner.findById(partner.id()).orElseThrow().getPayedForDidSlots()).isZero();
+        verifyNoInteractions(identifierEntryService);
         verify(domainEventPublisher).publishTiBusinessPartnerUpdatedEvent(
-            argThat(event -> event.getPayload().getBusinessPartnerId().equals(businessEntity.id()))
+            argThat(event -> event.getPayload().getBusinessPartnerId().equals(partner.id()))
         );
+        verify(pamsClient).createBusinessPartner(any(), anyString());
     }
 
     @Test
-    void createGovernmentalBusinessPartnerV2() {
+    void isProvisioned_unknownPartnerReturnsFalse() {
+        assertThat(businessPartnerService.isProvisioned(UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void isProvisioned_readsTheStoredValue() {
+        var activePartner = repos.businessPartner.saveAndFlush(businessPartnerOfTypeBusiness(UUID.randomUUID()));
+        assertThat(businessPartnerService.isProvisioned(activePartner.getId())).isTrue();
+        var template = businessPartnerOfTypeBusiness(UUID.randomUUID());
+        var inactivePartner = ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessEntity.createV3(
+            template.getId(),
+            template.getEntityName(),
+            template.getContact(),
+            template.getType(),
+            template.getAddress(),
+            template.getUid()
+        );
+        repos.businessPartner.saveAndFlush(inactivePartner);
+        assertThat(businessPartnerService.isProvisioned(inactivePartner.getId())).isFalse();
+    }
+
+    @Test
+    void createGovernmentalBusinessPartnerV3() {
         // GIVEN
         var createBusinessEntityDto = new CreatePartnerDto(
             "Hallo Welt AG",
@@ -166,7 +183,7 @@ class BusinessPartnerServiceIT {
             BusinessEntityTestData.someAddressDto(),
             BusinessEntityTestData.someContactDto()
         ); // WHEN
-        var businessEntity = businessPartnerService.createBusinessPartnerV2(
+        var businessEntity = businessPartnerService.createBusinessPartnerV3(
             createBusinessEntityDto,
             lookupPamsAdminUserUid()
         );

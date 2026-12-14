@@ -50,9 +50,6 @@ public class OrderService {
     @Transactional
     public OrderDto placeOrder(UUID businessPartnerId, PlaceOrderRequestDto request) {
         var productType = request.productType();
-        // a repeated click waits here until the first order is committed and is then refused below
-        orderRepository.lockForPlacingOrder(businessPartnerId + ":" + productType);
-
         var submission = isTrustRegistration(productType)
             ? getTrustSubmission(businessPartnerId, request.trustOnboardingSubmissionId())
             : null;

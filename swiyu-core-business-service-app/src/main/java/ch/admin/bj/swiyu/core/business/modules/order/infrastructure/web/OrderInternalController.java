@@ -2,10 +2,12 @@ package ch.admin.bj.swiyu.core.business.modules.order.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto;
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.PlaceOrderRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.ProductOfferDto;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
 import ch.admin.bj.swiyu.core.business.modules.order.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,8 +18,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springdoc.core.converters.models.PageableAsQueryParam;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
@@ -40,7 +44,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v2/internal/order/business-partners/{businessPartnerId}")
 class OrderInternalController {
 
+    private static final String OPEN_ORDER_CONSTRAINT = "order_bp_product_open_key";
+    private static final String TRUST_SUBMISSION_ORDER_CONSTRAINT = "order_submission_not_expired_key";
+
     private final OrderService orderService;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @GetMapping("/product-offer")
     @PreAuthorize("hasRoleForPartner('order','read', #businessPartnerId.toString())")
@@ -121,7 +129,26 @@ class OrderInternalController {
         )
     )
     public OrderDto placeOrder(@PathVariable UUID businessPartnerId, @Valid @RequestBody PlaceOrderRequestDto request) {
-        return orderService.placeOrder(businessPartnerId, request);
+        // an unprovisioned partner may only order its base registration
+        if (request.productType() != ProductTypeDto.BASE_REGISTRATION) {
+            requireActiveBusinessPartnerValidator.validateIsActive(businessPartnerId);
+        }
+        try {
+            return orderService.placeOrder(businessPartnerId, request);
+        } catch (DataIntegrityViolationException e) {
+            // The service transaction has rolled back; translate only duplicate-order constraints.
+            if (
+                e.getCause() instanceof ConstraintViolationException violation &&
+                (OPEN_ORDER_CONSTRAINT.equals(violation.getConstraintName()) ||
+                    TRUST_SUBMISSION_ORDER_CONSTRAINT.equals(violation.getConstraintName()))
+            ) {
+                throw new ProductNotAvailableException(
+                    "An order for this product or trust submission already exists.",
+                    e
+                );
+            }
+            throw e;
+        }
     }
 
     @GetMapping("/orders/{orderId}")

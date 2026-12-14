@@ -1,10 +1,12 @@
 package ch.admin.bj.swiyu.core.business.modules.payment.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto;
+import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.common.exceptions.PaymentReceiptNotAvailableException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.common.service.mapper.LanguageMapper;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.*;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
@@ -44,6 +46,7 @@ class PaymentInternalController {
     private final PaymentService paymentService;
     private final PaymentReceiptPdfService paymentReceiptPdfService;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
     private final FunctionalityProperties functionalityProperties;
 
     /**
@@ -71,6 +74,10 @@ class PaymentInternalController {
     public PaymentInitializationResponseDto initiatePayment(
         @Valid @RequestBody PaymentInitializationRequestDto request
     ) {
+        // an unprovisioned partner may only pay its base registration
+        if (request.product() != ProductTypeDto.BASE_REGISTRATION) {
+            requireActiveBusinessPartnerValidator.validateIsActive(request.businessPartnerId());
+        }
         ensurePaymentEnabled();
         return paymentService.initiatePayment(request);
     }

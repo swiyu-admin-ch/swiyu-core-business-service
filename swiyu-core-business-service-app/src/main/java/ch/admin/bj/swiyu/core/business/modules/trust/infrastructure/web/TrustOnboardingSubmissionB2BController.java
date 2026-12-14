@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import ch.admin.bj.swiyu.core.business.common.features.FeaturesProperties;
 import ch.admin.bj.swiyu.core.business.common.security.AuthSupport;
+import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartnerValidator;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.ProofOfPossessionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.ProofOfPossessionSubmissionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
@@ -27,6 +28,7 @@ public class TrustOnboardingSubmissionB2BController {
     private final TrustOnboardingService trustOnboardingService;
     private final FeaturesProperties featuresProperties;
     private final AuthSupport authSupport;
+    private final RequireActiveBusinessPartnerValidator requireActiveBusinessPartnerValidator;
 
     @PostMapping("/proof-of-possessions")
     @PreAuthorize("hasRole('trustonboardingsubmission', 'write')")
@@ -41,6 +43,7 @@ public class TrustOnboardingSubmissionB2BController {
             throw new UnsupportedOperationException("Functionality for proof of possession is disabled");
         }
         var partnerId = authSupport.getPartnerIdForRole("trustonboardingsubmission", "write");
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         return trustOnboardingService.submitProofOfPossessions(partnerId, submissionDto.proofOfPossessions());
     }
 

@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.22.9
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 42.6.1 to 42.7.0
+
+## 4.22.8
+
+### Changed
+
+- Tests only: parameterize the accepted did:webvh schema test cases to clear the Sonar finding java:S5976
+- Verify Ed25519 proofs of possession with Nimbus' Tink backed verifier. This adds `com.google.crypto.tink:tink`
+  1.23.0, the version Nimbus 10.10 declares for it, as a dependency of the service
+
+## 4.22.7
+
+### Fixed
+
+- Accept the `alg` member in the `publicKeyJwk` of a did:webvh log entry, so DIDs generated with DIDToolbox 2.3.1 or
+  newer, which write `"alg": "Ed25519"` for OKP keys, can be uploaded to the identifier registry again
+- Verify proofs of possession signed with an Ed25519 key, whose JOSE header carries `alg: Ed25519` instead of `EdDSA`
+
 ## 4.22.6
 
 ### Changed
@@ -168,6 +190,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - add a public `/ping` endpoint that answers with HTTP 200 and an empty body (IF-009.005), expose it in all
   B2B OpenAPI groups and allow unauthenticated access for the external health monitoring
+
+### Changed
+
+- Load Vault secrets as env variables in the entrypoint (needed for the MAV→Vault migration, EID-6952)
 
 ## 4.19.3
 

@@ -2,6 +2,9 @@ package ch.admin.bj.swiyu.core.business.modules.identifier.infrastructure.web;
 
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.core.StringContains.containsString;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,6 +18,7 @@ import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
 import ch.admin.bj.swiyu.core.business.test.IdentifierTestData;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import ch.admin.bj.swiyu.registry.identifier.service.IdentifierRegistryService;
 import org.hamcrest.core.StringContains;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
@@ -58,6 +62,9 @@ class IdentifierB2BControllerIT {
 
     @Autowired
     IdentifierTestData identifierTestData;
+
+    @Autowired
+    IdentifierRegistryService identifierRegistryService;
 
     @MockitoSpyBean
     IdentifierLimitProperties identifierLimitProperties;
@@ -250,6 +257,64 @@ class IdentifierB2BControllerIT {
         // THEN
         assertThat(result).isNotNull();
         assertThat(result.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.DEFAULT_ENTITY_S + " = ti_@identifier_#write" })
+    @WithTestSpan
+    void updateIdentifierEntry_authorizedWithDidV2_3_2Eddsa() throws Exception {
+        // GIVEN
+        // BusinessEntity provided through SQL
+        var identifierEntryId = identifierEntryService.createIdentifierEntry(DEFAULT_ENTITY).id();
+        // WHEN
+        var result = mockMvc
+            .perform(
+                MockMvcRequestBuilders.put(
+                    BASE_URL +
+                        "business-entities/" +
+                        BusinessEntityTestData.DEFAULT_ENTITY_S +
+                        "/identifier-entries/" +
+                        identifierEntryId
+                )
+                    .content(identifierTestData.validDidWebvhLogV2_3_2Eddsa())
+                    .contentType("application/jsonl+json")
+            )
+            .andReturn()
+            .getResponse();
+        // THEN the DIDToolbox 2.3.2 log entry is accepted and stored including its 'alg' member
+        assertThat(result).isNotNull();
+        assertThat(result.getStatus()).isEqualTo(200);
+        assertThat(identifierRegistryService.findDidTdwFile(identifierEntryId)).hasValueSatisfying(didLog ->
+            assertThat(didLog).contains("\"alg\":\"Ed25519\"")
+        );
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.DEFAULT_ENTITY_S + " = ti_@identifier_#write" })
+    @WithTestSpan
+    void updateIdentifierEntry_invalidDidV2_3_2EddsaWithEcAlg() throws Exception {
+        // GIVEN
+        // BusinessEntity provided through SQL
+        var identifierEntryId = identifierEntryService.createIdentifierEntry(DEFAULT_ENTITY).id();
+        // WHEN the 'alg' of the OKP key claims the EC algorithm
+        mockMvc
+            .perform(
+                MockMvcRequestBuilders.put(
+                    BASE_URL +
+                        "business-entities/" +
+                        BusinessEntityTestData.DEFAULT_ENTITY_S +
+                        "/identifier-entries/" +
+                        identifierEntryId
+                )
+                    .content(identifierTestData.invalidDidWebvhLogV2_3_2EddsaWithEcAlg())
+                    .contentType("application/jsonl+json")
+            )
+            // THEN the rejection names the schema rule for the algorithm of the verification method key
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("identifier_validation_failed"))
+            .andExpect(
+                jsonPath("$.additionalDetails", hasItem(allOf(containsString("publicKeyJwk"), containsString("alg"))))
+            );
     }
 
     @Test

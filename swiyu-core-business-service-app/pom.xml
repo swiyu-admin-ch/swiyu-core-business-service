@@ -4,7 +4,7 @@
     <parent>
         <groupId>ch.admin.bj.swiyu</groupId>
         <artifactId>swiyu-core-business-service</artifactId>
-        <version>4.22.6-SNAPSHOT</version>
+        <version>4.22.9-SNAPSHOT</version>
     </parent>
     <artifactId>swiyu-core-business-service-app</artifactId>
     <packaging>jar</packaging>
@@ -22,6 +22,7 @@
         <!-- dependency versions -->
         <greenmail.version>2.1.15</greenmail.version>
         <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+        <tink.version>1.23.0</tink.version>
         <jackson-databind-nullable.version>0.2.13</jackson-databind-nullable.version>
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>
@@ -153,6 +154,20 @@
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>
             <version>${nimbus-jose-jwt.version}</version>
+        </dependency>
+        <!-- Nimbus verifies and signs Ed25519/Ed448 through Google Tink, which it declares as an optional dependency
+             only. It is needed for Ed25519 proofs of possession. protobuf-java is excluded, as in Nimbus' own
+             declaration: the Ed25519 primitives do not use it. -->
+        <dependency>
+            <groupId>com.google.crypto.tink</groupId>
+            <artifactId>tink</artifactId>
+            <version>${tink.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.google.protobuf</groupId>
+                    <artifactId>protobuf-java</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <!-- We need bouncy castle to load pem files with nimbus -->
         <dependency>

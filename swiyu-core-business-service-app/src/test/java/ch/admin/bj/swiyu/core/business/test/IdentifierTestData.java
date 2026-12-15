@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Provides the test data for identifier tests
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Service;
 )
 public class IdentifierTestData {
 
+    private static final JsonMapper JSON_MAPPER = new JsonMapper();
+
     @Value("classpath:data/identifier/didtoolbox/1.2.0/valid.jsonl")
     private Resource validDidTdwLogV1_2_0;
 
@@ -34,6 +38,9 @@ public class IdentifierTestData {
 
     @Value("classpath:data/identifier/didtoolbox/2.3.0/valid_eddsa.jsonl")
     private Resource validDidWebvhLogV2_3_0Eddsa;
+
+    @Value("classpath:data/identifier/didtoolbox/2.3.2/valid_eddsa.jsonl")
+    private Resource validDidWebvhLogV2_3_2Eddsa;
 
     @Value("classpath:data/identifier/didtoolbox/1.0.0/valid.jsonl")
     private Resource validDidTdwLog;
@@ -91,6 +98,22 @@ public class IdentifierTestData {
 
     public String validDidWebvhLogV2_3_0Eddsa() {
         return FileUtil.asString(validDidWebvhLogV2_3_0Eddsa);
+    }
+
+    public String validDidWebvhLogV2_3_2Eddsa() {
+        return FileUtil.asString(validDidWebvhLogV2_3_2Eddsa);
+    }
+
+    /**
+     * The DIDToolbox 2.3.2 Ed25519 log entry with the optional 'alg' member switched to the EC algorithm, so that the
+     * algorithm no longer matches the OKP key type. The content is no longer signed correctly either; the schema
+     * rejects it before the proof is verified.
+     */
+    public String invalidDidWebvhLogV2_3_2EddsaWithEcAlg() {
+        var logEntry = JSON_MAPPER.readTree(validDidWebvhLogV2_3_2Eddsa());
+        var publicKeyJwk = (ObjectNode) logEntry.at("/state/verificationMethod/0/publicKeyJwk");
+        publicKeyJwk.put("alg", "ES256");
+        return logEntry.toString();
     }
 
     public String invalidDidTdwLogDataIntegrity() {

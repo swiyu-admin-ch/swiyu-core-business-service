@@ -162,6 +162,51 @@ class ProofOfPossessionValidatorTest {
     }
 
     @Test
+    void getValidatedProofs_withValidPopUsingEd25519Key() throws NoSuchAlgorithmException, JOSEException {
+        // GIVEN a proof of possession signed with an Ed25519 key, as created by DIDToolbox >= 2.3.1
+        var did = "did:example:123";
+        var didWithFragment = did + "#key1";
+        var pop = new ProofOfPossession(did, UUID.randomUUID().toString());
+        var keyPair = generateEd25519KeyPair();
+        var popStringList = Stream.of(
+            getEd25519PoPSubmission(pop.getNonce(), did, didWithFragment, keyPair.getPrivate())
+        ).toList();
+        when(didPublicKeyLoader.loadPublicKey(didWithFragment)).thenReturn(getEd25519Verifier(keyPair.getPublic()));
+
+        // WHEN
+        var pops = Stream.of(pop).toList();
+        var errors = proofOfPossessionValidator.validateProofOfPossessionSubmissions(popStringList, pops);
+
+        // THEN
+        Assertions.assertThat(errors.hasErrors()).isFalse();
+    }
+
+    @Test
+    void getValidatedProofs_withMismatchingEd25519PrivateKey() throws NoSuchAlgorithmException, JOSEException {
+        var did = "did:example:123";
+        var didWithFragment = did + "#key1";
+        var pop = new ProofOfPossession(did, UUID.randomUUID().toString());
+        var signingKeyPair = generateEd25519KeyPair();
+        var otherKeyPair = generateEd25519KeyPair();
+        var popStringList = Stream.of(
+            getEd25519PoPSubmission(pop.getNonce(), did, didWithFragment, signingKeyPair.getPrivate())
+        ).toList();
+        when(didPublicKeyLoader.loadPublicKey(didWithFragment)).thenReturn(
+            getEd25519Verifier(otherKeyPair.getPublic())
+        );
+        var pops = Stream.of(pop).toList();
+        var errors = proofOfPossessionValidator.validateProofOfPossessionSubmissions(popStringList, pops);
+        var objectError = errors
+            .getAllErrors()
+            .stream()
+            .filter(f -> "invalid_crypto_integrity".equals(f.getCode()))
+            .findFirst();
+
+        Assertions.assertThat(objectError).isPresent();
+        Assertions.assertThat(objectError.get().getDefaultMessage()).contains("Public key verification failed");
+    }
+
+    @Test
     void getValidatedProofs_withMismatchingPrivateKey()
         throws InvalidAlgorithmParameterException, NoSuchAlgorithmException, JOSEException {
         var did = "did:example:123";

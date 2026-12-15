@@ -40,6 +40,22 @@ for configfile in /vault/secrets/*.yml; do
   additional_spring_config="$additional_spring_config,file:$configfile"
 done
 
+# Load Vault secrets as env variables (same as jeap-rhos-entrypoint 1.2.0)
+# Vault agent renders the secrets into a file; without this block the values never
+# reach the process. No files present -> the loop is a no-op.
+echo "INFO: Load environment from Vault secret files"
+for envfile in /vault/secrets/*.env /vault/secrets-extra/*.env; do
+  [ -f "$envfile" ] || continue
+  echo "INFO: Load $envfile"
+  set -a
+  # shellcheck disable=SC1090
+  if ! . "$envfile"; then
+    echo "ERROR: Failed to load $envfile" >&2
+    exit 1
+  fi
+  set +a
+done
+
 # Start the Java application in the background and capture its PID
 java -Duser.timezone=Europe/Zurich \
 -Dspring.config.location=${additional_spring_config} \

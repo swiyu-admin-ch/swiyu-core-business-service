@@ -292,6 +292,11 @@ public class BusinessEntity {
         );
     }
 
+    /** The partner's base registration is provisioned: it may act productively from now on. */
+    public void markAsProvisioned() {
+        this.provisioned = true;
+    }
+
     public void addPayedForDidSlots(int slots) {
         this.payedForDidSlots += slots;
     }

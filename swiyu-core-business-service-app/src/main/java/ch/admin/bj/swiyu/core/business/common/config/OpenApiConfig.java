@@ -2,10 +2,13 @@ package ch.admin.bj.swiyu.core.business.common.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.models.GroupedOpenApi;
@@ -19,6 +22,9 @@ public class OpenApiConfig {
 
     private final BuildProperties buildProperties;
     private static final String API_PACKAGE_NAME = "ch.admin.bj.swiyu.core.business";
+    private static final String PING_PATH = "/ping";
+    private static final String X_AUTH_TYPE = "x-auth-type";
+    private static final String AUTH_TYPE_NONE = "None";
 
     @Bean
     public OpenAPI api() {
@@ -49,6 +55,26 @@ public class OpenApiConfig {
                 "JsonNode",
                 new Schema<>().type("object").description("An arbitrary valid JSON value (object, array, or primitive)")
             );
+    }
+
+    // The /ping liveness endpoint must stay reachable without a token (see WebSecurityConfig#pingFilterChain).
+    // Therefore the generated B2B documents must not let it inherit the API level security requirement, and the
+    // API Gateway additionally needs the WSO2 resource level extension "x-auth-type: None" next to the empty
+    // security list to publish it as an unauthenticated resource.
+    @Bean
+    public OpenApiCustomizer pingIsPublicCustomizer() {
+        return openApi -> {
+            if (openApi.getPaths() == null) {
+                return;
+            }
+            PathItem pingPath = openApi.getPaths().get(PING_PATH);
+            if (pingPath == null || pingPath.getGet() == null) {
+                return;
+            }
+            Operation ping = pingPath.getGet();
+            ping.setSecurity(List.of());
+            ping.addExtension(X_AUTH_TYPE, AUTH_TYPE_NONE);
+        };
     }
 
     @Bean
@@ -84,6 +110,7 @@ public class OpenApiConfig {
                 )
             )
             .addOpenApiCustomizer(jsonNodeSchemaCustomizer())
+            .addOpenApiCustomizer(pingIsPublicCustomizer())
             .build();
     }
 
@@ -102,6 +129,7 @@ public class OpenApiConfig {
                 )
             )
             .addOpenApiCustomizer(jsonNodeSchemaCustomizer())
+            .addOpenApiCustomizer(pingIsPublicCustomizer())
             .build();
     }
 
@@ -120,6 +148,7 @@ public class OpenApiConfig {
                 )
             )
             .addOpenApiCustomizer(jsonNodeSchemaCustomizer())
+            .addOpenApiCustomizer(pingIsPublicCustomizer())
             .build();
     }
 
@@ -138,6 +167,7 @@ public class OpenApiConfig {
                 )
             )
             .addOpenApiCustomizer(jsonNodeSchemaCustomizer())
+            .addOpenApiCustomizer(pingIsPublicCustomizer())
             .build();
     }
 }

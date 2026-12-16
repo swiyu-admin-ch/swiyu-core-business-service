@@ -284,7 +284,8 @@ public class ArchitectureTest {
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.(**).service..")
             )
             // order -> management, identifier, trust: the product offer reads the partner, its DID limit and the
-            // trust submission an order is for; none of them knows the order module
+            // trust submission an order is for, and provisioning a settled order provisions the partner, creates the
+            // DID slot or submits the trust submission; none of them knows the order module
             .ignoreDependency(
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.management.service..")

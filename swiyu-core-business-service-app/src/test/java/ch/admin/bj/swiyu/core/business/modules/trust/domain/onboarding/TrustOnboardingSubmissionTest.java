@@ -8,10 +8,12 @@ import ch.admin.bj.swiyu.core.business.common.domain.Address;
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
 import ch.admin.bj.swiyu.core.business.common.domain.Contact;
 import ch.admin.bj.swiyu.core.business.common.domain.Language;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class TrustOnboardingSubmissionTest {
 
@@ -19,6 +21,40 @@ class TrustOnboardingSubmissionTest {
     void newSubmission_hasDefaultTypeRegistration() {
         var submission = buildSubmission(REGISTRATION);
         assertThat(submission.getType()).isEqualTo(REGISTRATION);
+    }
+
+    @Test
+    void newSubmission_isNoResubmission() {
+        var submission = buildSubmission(REGISTRATION);
+
+        assertThat(submission.getSubmissionCount()).isZero();
+        assertThat(submission.isResubmission()).isFalse();
+    }
+
+    @Test
+    void everySubmit_countsUp_andTheNextOneIsAResubmission() {
+        var submission = buildSubmission(REGISTRATION);
+
+        submission.markAsSubmitted();
+        // back to UNSUBMITTED while the partner answers an information request
+        submission.markAsUnsubmitted();
+        submission.markAsSubmitted();
+
+        assertThat(submission.getSubmissionCount()).isEqualTo(2);
+        assertThat(submission.isResubmission()).isTrue();
+    }
+
+    @Test
+    void legacySubmissionWithTimestampAndZeroCounter_isCountedBeforeResubmission() {
+        var submission = buildSubmission(REGISTRATION);
+        ReflectionTestUtils.setField(submission, "submittedAt", Instant.parse("2026-12-01T10:00:00Z"));
+
+        assertThat(submission.getSubmissionCount()).isZero();
+        assertThat(submission.isResubmission()).isTrue();
+
+        submission.markAsSubmitted();
+
+        assertThat(submission.getSubmissionCount()).isEqualTo(2);
     }
 
     @Test

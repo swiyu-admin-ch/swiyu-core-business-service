@@ -91,6 +91,20 @@ class IdentifierB2BControllerIT {
     }
 
     @Test
+    @WithJeapAuthenticationToken(bpRoles = { DEFAULT_ENTITY_S + " = ti_@identifier_#write" })
+    void createIdentifierEntry_didLimit_preservesTheApiError() throws Exception {
+        doReturn(0L).when(identifierLimitProperties).defaultMaxCount();
+
+        mockMvc
+            .perform(
+                MockMvcRequestBuilders.post(BASE_URL + "business-entities/" + DEFAULT_ENTITY_S + "/identifier-entries/")
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("object_count_limit_reached"))
+            .andExpect(jsonPath("$.message").value("Object count limit reached."));
+    }
+
+    @Test
     @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.DEFAULT_ENTITY_S + " = ti_@businesspartner_#read" })
     void createIdentifierEntry_unauthorized() throws Exception {
         // WHEN

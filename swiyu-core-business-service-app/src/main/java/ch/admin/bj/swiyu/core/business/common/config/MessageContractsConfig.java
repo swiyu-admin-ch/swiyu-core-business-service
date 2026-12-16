@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Configuration;
     encryptionKeyId = "messagingKey"
 )
 @JeapMessageProducerContract(value = TiPaymentSucceededEvent.TypeRef.class, encryptionKeyId = "messagingKey")
+// Order: we publish and consume the settled order ourselves, its provisioning runs in the background
 @JeapMessageProducerContract(value = TiOrderSettledEvent.TypeRef.class, encryptionKeyId = "messagingKey")
 @JeapMessageConsumerContracts(
     {
@@ -51,6 +52,7 @@ import org.springframework.context.annotation.Configuration;
         TiSendEmailCommand.TypeRef.class,
         TiHardDeleteBusinessPartnerCommand.TypeRef.class,
         TiPaymentChangeNotificationReceivedEvent.TypeRef.class,
+        TiOrderSettledEvent.TypeRef.class,
     }
 )
 @Configuration

@@ -794,6 +794,8 @@ class TrustOnboardingServiceIT {
         var submitted = repos.trustOnboardingSubmission.findById(resultDto.id());
         Assertions.assertThat(submitted).isPresent();
         Assertions.assertThat(submitted.get().getStatus()).isEqualTo(TrustOnboardingSubmissionStatus.SUBMITTED);
+        // the old submit path counts as well, so the next submit is a resubmission
+        Assertions.assertThat(submitted.get().getSubmissionCount()).isEqualTo(1);
 
         // WHEN requesting information
         service.markAsInformationRequested(resultDto.id(), Instant.now().plusSeconds(3600), "some reason, dont care");

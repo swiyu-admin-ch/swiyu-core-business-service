@@ -4,6 +4,8 @@ import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
+import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.PlaceOrderRequestDto;
@@ -11,11 +13,13 @@ import ch.admin.bj.swiyu.core.business.modules.order.api.ProductOfferDto;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderPredicates;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderRepository;
+import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderStatus;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.QOrder;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.publisher.OrderEventPublisher;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
+import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotSubmittableException;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
 import com.querydsl.core.BooleanBuilder;
 import java.util.UUID;
@@ -34,12 +38,15 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductOfferEvaluator productOfferEvaluator;
     private final TrustOnboardingService trustOnboardingService;
+    private final BusinessPartnerService businessPartnerService;
+    private final IdentifierEntryService identifierEntryService;
     private final OrderEventPublisher orderEventPublisher;
 
     @Transactional(readOnly = true)
     public ProductOfferDto getProductOffer(UUID businessPartnerId, ProductTypeDto productType, UUID submissionId) {
+        // Only a trust registration has a submission whose state and type affect the offer.
         var submission = isTrustRegistration(productType) ? getTrustSubmission(businessPartnerId, submissionId) : null;
-        return productOfferEvaluator.evaluate(businessPartnerId, productType, submission, isTimedOut(submission));
+        return productOfferEvaluator.evaluate(businessPartnerId, productType, submission);
     }
 
     /**
@@ -63,7 +70,7 @@ public class OrderService {
             );
         }
 
-        var offer = productOfferEvaluator.evaluate(businessPartnerId, productType, submission, isTimedOut(submission));
+        var offer = productOfferEvaluator.evaluate(businessPartnerId, productType, submission);
         if (!offer.availability().available()) {
             throw new ProductNotAvailableException(
                 "Product %s cannot be ordered for business partner '%s': %s".formatted(
@@ -125,6 +132,42 @@ public class OrderService {
             .map(OrderMapper::toOrderDto);
     }
 
+    /**
+     * Carries out the effects of a settled order, once. Runs in the transaction of the provisioning consumer, so a
+     * failed effect also leaves the order unprovisioned and the message can be sent again once the cause is fixed.
+     *
+     * The identifier service checks the DID limit again when creating an additional slot.
+     *
+     * @throws SubmissionNotSubmittableException if the trust submission can no longer be submitted
+     */
+    @Transactional
+    public void provisionOrder(UUID orderId) {
+        var order = orderRepository
+            .findById(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
+        if (order.getStatus() != OrderStatus.SETTLED || order.getProvisionedAt() != null) {
+            log.info("Order '{}' is not settled or already provisioned: nothing to provision", orderId);
+            return;
+        }
+        // Flushed before the effects, so a concurrent run fails on the version check before provisioning anything.
+        order.markAsProvisioned();
+        orderRepository.saveAndFlush(order);
+        var businessPartnerId = order.getBusinessPartnerId();
+        switch (order.getProductType()) {
+            case BASE_REGISTRATION -> provisionBaseRegistration(orderId, businessPartnerId);
+            case ADDITIONAL_DID -> identifierEntryService.createIdentifierEntry(businessPartnerId);
+            case TRUST_REGISTRATION -> trustOnboardingService.submitForSettledOrder(
+                order.getTrustOnboardingSubmissionId()
+            );
+        }
+        log.info(
+            "Provisioned order '{}' for product {} of business partner '{}'",
+            orderId,
+            order.getProductType(),
+            businessPartnerId
+        );
+    }
+
     @Transactional
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);
@@ -138,13 +181,22 @@ public class OrderService {
         orderEventPublisher.publishOrderSettledEvent(order.getId());
     }
 
-    private static boolean isTrustRegistration(ProductTypeDto productType) {
-        return productType == ProductTypeDto.TRUST_REGISTRATION;
+    /** Activates the partner with its first DID slot. An already active partner here is a bug, not a business case. */
+    private void provisionBaseRegistration(UUID orderId, UUID businessPartnerId) {
+        if (businessPartnerService.isProvisioned(businessPartnerId)) {
+            throw new IllegalStateException(
+                "Base registration order '%s' cannot be provisioned because business partner '%s' is already active.".formatted(
+                    orderId,
+                    businessPartnerId
+                )
+            );
+        }
+        businessPartnerService.provision(businessPartnerId);
+        identifierEntryService.createIdentifierEntry(businessPartnerId);
     }
 
-    /** The submission DTO shows a timed-out submission as UNSUBMITTED, so the trust module is asked. */
-    private boolean isTimedOut(TrustOnboardingSubmissionDto submission) {
-        return submission != null && trustOnboardingService.isTimedOut(submission.id());
+    private static boolean isTrustRegistration(ProductTypeDto productType) {
+        return productType == ProductTypeDto.TRUST_REGISTRATION;
     }
 
     /** The trust submission a TRUST_REGISTRATION order is about. It must belong to the partner. */

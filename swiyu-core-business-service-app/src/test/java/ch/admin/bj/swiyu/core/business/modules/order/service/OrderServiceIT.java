@@ -40,11 +40,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -73,7 +73,7 @@ class OrderServiceIT {
     TestRepositories repos;
 
     @Autowired
-    JdbcTemplate jdbcTemplate;
+    OrderSettledEventProcessor orderSettledEventProcessor;
 
     @MockitoBean
     TransactionalOutbox transactionalOutbox;
@@ -115,18 +115,53 @@ class OrderServiceIT {
     }
 
     @Test
-    void placeOrder_secondOrderOfTheSameProduct_isRefused_anOtherProductIsNot() {
-        unprovision(businessPartnerId);
-        var first = orderService.placeOrder(businessPartnerId, BASE_REGISTRATION);
+    void placeOrder_freeBaseRegistration_provisionsThePartnerAndFirstDidSlotOnce() {
+        var partnerId = UUID.randomUUID();
+        repos.businessPartner.saveAndFlush(
+            BusinessEntityTestData.unprovisionedBusinessPartner(
+                BusinessEntityTestData.businessPartnerOfTypeGov(partnerId)
+            )
+        );
 
-        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, BASE_REGISTRATION))
+        var order = orderService.placeOrder(partnerId, BASE_REGISTRATION);
+
+        assertThat(order.status()).isEqualTo(OrderStatusDto.SETTLED);
+        assertThat(order.paid()).isFalse();
+        assertThat(order.paymentNotRequiredReason()).isEqualTo(PaymentNotRequiredReasonDto.GOVERNMENTAL);
+        assertThat(repos.order.findById(order.id()).orElseThrow().getProvisionedAt()).isNull();
+        var event = ArgumentCaptor.forClass(TiOrderSettledEvent.class);
+        verify(transactionalOutbox).sendMessage(event.capture(), any(), eq(TiOrderSettledEvent.TypeRef.DEFAULT_TOPIC));
+        assertThat(event.getValue().getPayload().getOrderId()).isEqualTo(order.id());
+
+        orderSettledEventProcessor.process(event.getValue());
+        var provisionedAt = repos.order.findById(order.id()).orElseThrow().getProvisionedAt();
+        assertThat(provisionedAt).isNotNull();
+        assertThat(repos.businessPartner.findById(partnerId).orElseThrow().isProvisioned()).isTrue();
+        assertThat(repos.identifierEntry.countByBusinessEntityId(partnerId)).isEqualTo(1);
+
+        orderSettledEventProcessor.process(event.getValue());
+        assertThat(repos.identifierEntry.countByBusinessEntityId(partnerId)).isEqualTo(1);
+        assertThat(repos.order.findById(order.id()).orElseThrow().getProvisionedAt()).isEqualTo(provisionedAt);
+    }
+
+    @Test
+    void placeOrder_secondOrderOfTheSameProduct_isRefused_anOtherProductIsNot() {
+        var partnerId = UUID.randomUUID();
+        repos.businessPartner.saveAndFlush(
+            BusinessEntityTestData.unprovisionedBusinessPartner(
+                BusinessEntityTestData.businessPartnerOfTypeBusiness(partnerId)
+            )
+        );
+        var first = orderService.placeOrder(partnerId, BASE_REGISTRATION);
+
+        assertThatThrownBy(() -> orderService.placeOrder(partnerId, BASE_REGISTRATION))
             .isInstanceOf(ProductNotAvailableException.class)
             .hasMessageContaining(ProductNotAvailabilityReasonDto.ORDER_IN_PROGRESS.name());
 
         assertThat(repos.order.findAll()).extracting(Order::getId).containsExactly(first.id());
         assertThat(
             orderService
-                .getProductOffer(businessPartnerId, ProductTypeDto.BASE_REGISTRATION, null)
+                .getProductOffer(partnerId, ProductTypeDto.BASE_REGISTRATION, null)
                 .availability()
                 .inProgressOrderId()
         ).isEqualTo(first.id());
@@ -279,10 +314,6 @@ class OrderServiceIT {
         assertThat(open.getContent())
             .extracting(o -> o.id())
             .containsExactly(paymentRequired.id());
-    }
-
-    private void unprovision(UUID partnerId) {
-        jdbcTemplate.update("UPDATE business_entity SET provisioned = false WHERE id = ?", partnerId);
     }
 
     private TrustOnboardingSubmission saveSubmission(UUID partnerId, TrustOnboardingSubmissionType type) {

@@ -35,17 +35,15 @@ class ProductOfferEvaluator {
 
     /**
      * @param submission the trust submission of a TRUST_REGISTRATION order, null for the other products
-     * @param submissionTimedOut whether that submission timed out; its DTO shows it as UNSUBMITTED
      */
     ProductOfferDto evaluate(
         UUID businessPartnerId,
         ProductTypeDto productType,
-        TrustOnboardingSubmissionDto submission,
-        boolean submissionTimedOut
+        TrustOnboardingSubmissionDto submission
     ) {
         return new ProductOfferDto(
             productType,
-            evaluateAvailability(businessPartnerId, productType, submission, submissionTimedOut),
+            evaluateAvailability(businessPartnerId, productType, submission),
             evaluatePayment(businessPartnerId, productType, submission)
         );
     }
@@ -59,8 +57,7 @@ class ProductOfferEvaluator {
     private ProductOfferAvailabilityDto evaluateAvailability(
         UUID businessPartnerId,
         ProductTypeDto productType,
-        TrustOnboardingSubmissionDto submission,
-        boolean submissionTimedOut
+        TrustOnboardingSubmissionDto submission
     ) {
         var orderInProgress = findOrderInProgress(businessPartnerId, productType, submission);
         if (orderInProgress.isPresent()) {
@@ -75,7 +72,7 @@ class ProductOfferEvaluator {
                 ? evaluateAdditionalDid(businessPartnerId)
                 : notAvailable(ProductNotAvailabilityReasonDto.REGISTRATION_NOT_COMPLETED);
             case TRUST_REGISTRATION -> provisioned
-                ? evaluateTrustRegistration(submission, submissionTimedOut)
+                ? evaluateTrustRegistration(submission)
                 : notAvailable(ProductNotAvailabilityReasonDto.REGISTRATION_NOT_COMPLETED);
         };
     }
@@ -95,8 +92,7 @@ class ProductOfferEvaluator {
             .findOpenOrders(businessPartnerId, OrderMapper.toProductType(productType))
             .stream()
             .findFirst();
-        // a set submittedAt means the submission was submitted at least once
-        if (openOrder.isPresent() || submission == null || submission.submittedAt() != null) {
+        if (openOrder.isPresent() || submission == null || submission.resubmission()) {
             return openOrder;
         }
         return orderRepository.findFirstByTrustOnboardingSubmissionIdAndStatusNot(submission.id(), OrderStatus.EXPIRED);
@@ -111,15 +107,12 @@ class ProductOfferEvaluator {
         return available();
     }
 
-    private ProductOfferAvailabilityDto evaluateTrustRegistration(
-        TrustOnboardingSubmissionDto submission,
-        boolean submissionTimedOut
-    ) {
+    private ProductOfferAvailabilityDto evaluateTrustRegistration(TrustOnboardingSubmissionDto submission) {
         // already submitted once: a resubmission needs no order and goes through its own action
-        if (submission.submittedAt() != null) {
+        if (submission.resubmission()) {
             return notAvailable(ProductNotAvailabilityReasonDto.PRODUCT_ALREADY_PROVISIONED);
         }
-        if (submission.status() != TrustOnboardingSubmissionStatusDto.UNSUBMITTED || submissionTimedOut) {
+        if (submission.status() != TrustOnboardingSubmissionStatusDto.UNSUBMITTED || submission.timedOut()) {
             return notAvailable(ProductNotAvailabilityReasonDto.SUBMISSION_NOT_SUBMITTABLE);
         }
         return available();

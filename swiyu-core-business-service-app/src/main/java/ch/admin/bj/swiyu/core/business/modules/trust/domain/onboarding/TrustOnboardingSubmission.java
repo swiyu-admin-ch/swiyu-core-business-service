@@ -37,6 +37,9 @@ public class TrustOnboardingSubmission {
     @Nullable
     private Instant submittedAt;
 
+    /** How often the submission was submitted; more than zero means the next submit is a resubmission. */
+    private int submissionCount;
+
     @NotNull
     private Instant initiatedAt;
 
@@ -211,8 +214,22 @@ public class TrustOnboardingSubmission {
     }
 
     public void markAsSubmitted() {
+        this.submissionCount = effectiveSubmissionCount() + 1;
         this.status = TrustOnboardingSubmissionStatus.SUBMITTED;
         this.submittedAt = Instant.now();
+    }
+
+    /**
+     * Whether the submission was submitted before. The status cannot tell: it returns to UNSUBMITTED while the partner
+     * edits the submission after an information request.
+     */
+    public boolean isResubmission() {
+        return effectiveSubmissionCount() > 0;
+    }
+
+    /** Previous CBS versions can still submit without writing the counter during the expand phase. */
+    private int effectiveSubmissionCount() {
+        return Math.max(submissionCount, submittedAt == null ? 0 : 1);
     }
 
     public void markAsRejected(TrustOnboardingRejectReason rejectReason) {

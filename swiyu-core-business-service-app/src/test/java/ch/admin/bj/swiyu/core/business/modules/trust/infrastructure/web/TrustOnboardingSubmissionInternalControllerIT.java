@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.infrastructure.web;
 
 import static ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
@@ -135,17 +136,16 @@ class TrustOnboardingSubmissionInternalControllerIT {
         var submission = testRepositories.trustOnboardingSubmission.save(trustOnboardingSubmission());
 
         // Act
-        var result = mockMvc
+        mockMvc
             .perform(
                 MockMvcRequestBuilders.get(
                     "/api/v1/internal/trust/trust-onboarding-submission/{id}",
                     submission.getId()
                 )
             )
-            .andReturn();
-
-        // Assert
-        assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.resubmission").doesNotHaveJsonPath())
+            .andExpect(jsonPath("$.timedOut").doesNotHaveJsonPath());
     }
 
     @Test

@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.22.9-SNAPSHOT</version>
+    <version>4.23.10-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -14,7 +14,7 @@
             from the dependencyManagement section
          -->
         <!-- see https://github.com/jeap-admin-ch/jeap-spring-boot-parent/blob/main/CHANGELOG.md -->
-        <version>42.7.0</version>
+        <version>42.8.0</version>
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
 
@@ -68,7 +68,7 @@
             </dependency>
 
             <!-- CVE-OVERRIDES Start -->
-            <!-- The jEAP parent (42.7.0, via Spring Boot 4.2.0) still manages commons-codec 1.22.1, which is
+            <!-- The jEAP parent (via Spring Boot 4.2.0) still manages commons-codec 1.22.1, which is
                  affected by SNYK-JAVA-COMMONSCODEC-22391319 (high, improper neutralization of a NUL
                  character). 1.23.0 is the first release that fixes it. Remove when the parent manages
                  commons-codec >= 1.23.0. -->
@@ -76,6 +76,22 @@
                 <groupId>commons-codec</groupId>
                 <artifactId>commons-codec</artifactId>
                 <version>1.23.0</version>
+            </dependency>
+            <!-- SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877, XXE in jaxb-core) is fixed in 4.0.10. -->
+            <dependency>
+                <groupId>org.glassfish.jaxb</groupId>
+                <artifactId>jaxb-runtime</artifactId>
+                <version>4.0.10</version>
+            </dependency>
+            <dependency>
+                <groupId>org.glassfish.jaxb</groupId>
+                <artifactId>jaxb-core</artifactId>
+                <version>4.0.10</version>
+            </dependency>
+            <dependency>
+                <groupId>org.glassfish.jaxb</groupId>
+                <artifactId>txw2</artifactId>
+                <version>4.0.10</version>
             </dependency>
             <!-- CVE-OVERRIDES End -->
         </dependencies>

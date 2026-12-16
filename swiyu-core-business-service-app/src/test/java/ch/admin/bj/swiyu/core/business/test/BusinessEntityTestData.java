@@ -65,6 +65,17 @@ public class BusinessEntityTestData {
         );
     }
 
+    public static BusinessEntity unprovisionedBusinessPartner(BusinessEntity template) {
+        return BusinessEntity.createV3(
+            template.getId(),
+            template.getEntityName(),
+            template.getContact(),
+            template.getType(),
+            template.getAddress(),
+            template.getUid()
+        );
+    }
+
     /**
      * A single person as business partner. Not part of {@link #insertTestBusinessPartners}, so a test that needs one
      * saves it itself and no other test sees an extra partner.

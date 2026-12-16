@@ -22,7 +22,6 @@ import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderStatus;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionTypeDto;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,7 +57,7 @@ class ProductOfferEvaluatorTest {
         var openOrder = new Order(UUID.randomUUID(), PARTNER_ID, ProductType.ADDITIONAL_DID);
         when(orderRepository.findOpenOrders(PARTNER_ID, ProductType.ADDITIONAL_DID)).thenReturn(List.of(openOrder));
 
-        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false);
+        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null);
 
         assertNotAvailable(offer, ProductNotAvailabilityReasonDto.ORDER_IN_PROGRESS);
         assertThat(offer.availability().inProgressOrderId()).isEqualTo(openOrder.getId());
@@ -68,13 +67,13 @@ class ProductOfferEvaluatorTest {
     void baseRegistration_unprovisionedPartner_isAvailable() {
         when(businessPartnerService.isProvisioned(PARTNER_ID)).thenReturn(false);
 
-        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null, false));
+        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null));
     }
 
     @Test
     void baseRegistration_provisionedPartner_isAlreadyProvisioned() {
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null),
             ProductNotAvailabilityReasonDto.PRODUCT_ALREADY_PROVISIONED
         );
     }
@@ -84,7 +83,7 @@ class ProductOfferEvaluatorTest {
         when(businessPartnerService.isProvisioned(PARTNER_ID)).thenReturn(false);
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null),
             ProductNotAvailabilityReasonDto.REGISTRATION_NOT_COMPLETED
         );
     }
@@ -94,7 +93,7 @@ class ProductOfferEvaluatorTest {
         givenIdentifierCount(100, 100);
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null),
             ProductNotAvailabilityReasonDto.OBJECT_COUNT_LIMIT_REACHED
         );
     }
@@ -103,7 +102,7 @@ class ProductOfferEvaluatorTest {
     void additionalDid_roomUnderTheLimit_isAvailable() {
         givenIdentifierCount(99, 100);
 
-        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false));
+        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null));
     }
 
     @Test
@@ -111,34 +110,35 @@ class ProductOfferEvaluatorTest {
         when(businessPartnerService.isProvisioned(PARTNER_ID)).thenReturn(false);
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission(null), false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission()),
             ProductNotAvailabilityReasonDto.REGISTRATION_NOT_COMPLETED
         );
     }
 
     @Test
     void trustRegistration_unsubmittedSubmission_isAvailable() {
-        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission(null), false));
+        assertAvailable(evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission()));
     }
 
     @Test
     void trustRegistration_submittedBefore_isAResubmissionWithoutOrder() {
-        // back to UNSUBMITTED after an information request, but submitted once already
-        var submission = submission(Instant.now().minusSeconds(3600));
+        // Back to UNSUBMITTED after an information request, but the submission count is positive.
+        var submission = resubmission();
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission),
             ProductNotAvailabilityReasonDto.PRODUCT_ALREADY_PROVISIONED
         );
     }
 
     @Test
     void trustRegistration_timedOutSubmission_isNotSubmittable() {
-        // the DTO shows a timed-out submission as UNSUBMITTED, so the evaluator has to ask the trust module
-        var submission = submission(null);
+        // The public status is UNSUBMITTED, but the mapped timeout flag is true.
+        var submission = submission();
+        when(submission.timedOut()).thenReturn(true);
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission, true),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission),
             ProductNotAvailabilityReasonDto.SUBMISSION_NOT_SUBMITTABLE
         );
     }
@@ -151,7 +151,7 @@ class ProductOfferEvaluatorTest {
             orderRepository.findFirstByTrustOnboardingSubmissionIdAndStatusNot(SUBMISSION_ID, OrderStatus.EXPIRED)
         ).thenReturn(Optional.of(settled));
 
-        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission(null), false);
+        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission());
 
         assertNotAvailable(offer, ProductNotAvailabilityReasonDto.ORDER_IN_PROGRESS);
         assertThat(offer.availability().inProgressOrderId()).isEqualTo(settled.getId());
@@ -165,12 +165,7 @@ class ProductOfferEvaluatorTest {
             orderRepository.findFirstByTrustOnboardingSubmissionIdAndStatusNot(SUBMISSION_ID, OrderStatus.EXPIRED)
         ).thenReturn(Optional.of(settled));
 
-        var offer = evaluator.evaluate(
-            PARTNER_ID,
-            ProductTypeDto.TRUST_REGISTRATION,
-            submission(Instant.now().minusSeconds(3600)),
-            false
-        );
+        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, resubmission());
 
         assertNotAvailable(offer, ProductNotAvailabilityReasonDto.PRODUCT_ALREADY_PROVISIONED);
         assertThat(offer.availability().inProgressOrderId()).isNull();
@@ -178,11 +173,11 @@ class ProductOfferEvaluatorTest {
 
     @Test
     void trustRegistration_submittedSubmission_isAResubmission() {
-        var submission = submission(Instant.now());
+        var submission = resubmission();
         when(submission.status()).thenReturn(TrustOnboardingSubmissionStatusDto.SUBMITTED);
 
         assertNotAvailable(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, submission),
             ProductNotAvailabilityReasonDto.PRODUCT_ALREADY_PROVISIONED
         );
     }
@@ -192,7 +187,7 @@ class ProductOfferEvaluatorTest {
         when(businessPartnerService.isGovernmental(PARTNER_ID)).thenReturn(true);
 
         assertFree(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null),
             PaymentNotRequiredReasonDto.GOVERNMENTAL
         );
     }
@@ -200,25 +195,25 @@ class ProductOfferEvaluatorTest {
     @Test
     void payment_disabledOnTheStage_isFree() {
         assertFree(
-            evaluator(false).evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null, false),
+            evaluator(false).evaluate(PARTNER_ID, ProductTypeDto.ADDITIONAL_DID, null),
             PaymentNotRequiredReasonDto.PAYMENT_DISABLED
         );
     }
 
     @Test
     void payment_trustRenewal_isFree() {
-        var renewal = submission(null);
+        var renewal = submission();
         when(renewal.type()).thenReturn(TrustOnboardingSubmissionTypeDto.RENEWAL);
 
         assertFree(
-            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, renewal, false),
+            evaluator.evaluate(PARTNER_ID, ProductTypeDto.TRUST_REGISTRATION, renewal),
             PaymentNotRequiredReasonDto.RENEWAL
         );
     }
 
     @Test
     void payment_businessPartner_isRequired_evenWhenTheProductIsNotAvailable() {
-        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null, false);
+        var offer = evaluator.evaluate(PARTNER_ID, ProductTypeDto.BASE_REGISTRATION, null);
 
         assertThat(offer.availability().available()).isFalse();
         assertThat(offer.payment().required()).isTrue();
@@ -240,14 +235,19 @@ class ProductOfferEvaluatorTest {
         );
     }
 
-    /** An UNSUBMITTED registration submission of the partner, submitted before at the given time (null = never). */
-    private static TrustOnboardingSubmissionDto submission(Instant submittedAt) {
+    /** An UNSUBMITTED registration submission of the partner. */
+    private static TrustOnboardingSubmissionDto submission() {
         var submission = mock(TrustOnboardingSubmissionDto.class);
         when(submission.id()).thenReturn(SUBMISSION_ID);
         when(submission.partnerId()).thenReturn(PARTNER_ID);
         when(submission.type()).thenReturn(TrustOnboardingSubmissionTypeDto.REGISTRATION);
         when(submission.status()).thenReturn(TrustOnboardingSubmissionStatusDto.UNSUBMITTED);
-        when(submission.submittedAt()).thenReturn(submittedAt);
+        return submission;
+    }
+
+    private static TrustOnboardingSubmissionDto resubmission() {
+        var submission = submission();
+        when(submission.resubmission()).thenReturn(true);
         return submission;
     }
 

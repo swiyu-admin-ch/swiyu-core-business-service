@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.api;
 
 import ch.admin.bj.swiyu.core.business.common.api.*;
 import ch.admin.bj.swiyu.core.business.common.i18n.ValidLocalizedMap;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -39,5 +40,7 @@ public record TrustOnboardingSubmissionDto(
     )
     Instant resubmitRequiredUntil,
     @Schema(example = "2024-10-29T09:35:16.809924Z") Instant createdAt,
-    @Schema(example = "2024-10-29T09:35:16.809924Z") Instant updatedAt
+    @Schema(example = "2024-10-29T09:35:16.809924Z") Instant updatedAt,
+    @JsonIgnore @Schema(hidden = true) boolean resubmission,
+    @JsonIgnore @Schema(hidden = true) boolean timedOut
 ) implements ListItemDto {}

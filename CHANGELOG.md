@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.23.10
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 42.7.0 to 42.8.0
+
+### Fixed
+
+- Upgrade org.glassfish.jaxb:jaxb-runtime, jaxb-core and txw2 from 4.0.9 to 4.0.10 to remediate SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877) and drop the Snyk ignore
+
+## 4.23.9
+
+### Added
+
+- Settled orders are provisioned in the background, once, by consuming `TiOrderSettledEvent`: a base registration
+  provisions the business partner with its first DID slot, an additional DID creates a DID slot, a trust registration
+  submits its trust onboarding submission for the first time. When the DID limit was reached or the submission can no
+  longer be submitted, nothing is provisioned and the message goes to the error handling service for a manual follow-up
+- `submissionCount` on the trust onboarding submission; submissions submitted before count as submitted once. A temporary
+  database default keeps inserts compatible with previous CBS releases during rollout.
+
+### Changed
+
+- The product offer tells a trust resubmission by the submission count instead of `submittedAt`
+
+## 4.22.10
+
+### Added
+
+- Add extension for /ping endpoint to have 'x-auth-type' none
+
 ## 4.22.9
 
 ### Changed

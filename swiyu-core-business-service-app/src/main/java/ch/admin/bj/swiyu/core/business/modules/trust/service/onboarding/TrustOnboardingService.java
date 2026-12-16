@@ -31,6 +31,7 @@ import ch.admin.bj.swiyu.core.business.modules.trust.api.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.config.TrustOnboardingSubmissionLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.publisher.DomainEventPublisher;
+import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotSubmittableException;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.mapper.EventMapper;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.mapper.TrustOnboardingMapper;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.validation.*;
@@ -210,20 +211,6 @@ public class TrustOnboardingService {
     public TrustOnboardingSubmissionDto getTrustOnboardingSubmission(UUID trustOnboardingSubmissionId) {
         return toTrustOnboardingsSubmissionDto(
             trustOnboardingSubmissionDomainService.getTrustOnboardingSubmission(trustOnboardingSubmissionId)
-        );
-    }
-
-    /**
-     * Whether the submission timed out unsubmitted. The DTO cannot tell: it shows a timed-out submission as
-     * UNSUBMITTED.
-     */
-    @Transactional(readOnly = true)
-    public boolean isTimedOut(UUID trustOnboardingSubmissionId) {
-        return (
-            trustOnboardingSubmissionDomainService
-                .getTrustOnboardingSubmission(trustOnboardingSubmissionId)
-                .getStatus() ==
-            TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT
         );
     }
 
@@ -449,25 +436,60 @@ public class TrustOnboardingService {
             );
         }
 
+        validateAndSubmit(submission);
+    }
+
+    /**
+     * Submits the submission of a settled TRUST_REGISTRATION order for the first time. Like {@link #submit}, without
+     * the version check: the version was checked when the order was placed. During rollout the legacy submit endpoint
+     * may already have submitted the same application. In that case the order's effect has already occurred.
+     *
+     * @throws SubmissionNotSubmittableException if a never-submitted application is no longer UNSUBMITTED
+     */
+    @Transactional
+    public void submitForSettledOrder(UUID trustOnboardingSubmissionId) {
+        var submission = trustOnboardingSubmissionDomainService.getTrustOnboardingSubmission(
+            trustOnboardingSubmissionId
+        );
+        // Remove this compatibility check when the legacy submit endpoint is removed.
+        if (submission.isResubmission()) {
+            log.info(
+                "Trust onboarding submission '{}' of a settled order was already submitted",
+                trustOnboardingSubmissionId
+            );
+            return;
+        }
+        if (submission.getStatus() != TrustOnboardingSubmissionStatus.UNSUBMITTED) {
+            throw new SubmissionNotSubmittableException(
+                "Trust onboarding submission '%s' of a settled order cannot be submitted, its status is %s".formatted(
+                    trustOnboardingSubmissionId,
+                    submission.getStatus()
+                )
+            );
+        }
+        validateAndSubmit(submission);
+    }
+
+    private void validateAndSubmit(TrustOnboardingSubmission submission) {
         var businessPartnerType = businessPartnerService.getBusinessPartnerType(submission.getPartnerId());
 
         validator.validateCanSubmit(submission, businessPartnerType);
         validateReVerificationCoversEveryTrustedDid(submission);
 
         submission.markAsSubmitted();
-        submission = trustOnboardingSubmissionRepository.saveAndFlush(submission);
-        var doiS3Keys = partnerDocumentService.getAllStorageKeysByTrustOnboardingSubmissionId(submission.getId());
+        var submitted = trustOnboardingSubmissionRepository.saveAndFlush(submission);
+        var doiS3Keys = partnerDocumentService.getAllStorageKeysByTrustOnboardingSubmissionId(submitted.getId());
         auditPublisher.trustOnboardingSubmitted(
-            submission.getId().toString(),
-            String.valueOf(submission.getVersion()),
-            submission.getPartnerId().toString(),
-            AuditMapper.toAuditJson(submission),
+            submitted.getId().toString(),
+            String.valueOf(submitted.getVersion()),
+            submitted.getPartnerId().toString(),
+            AuditMapper.toAuditJson(submitted),
             doiS3Keys
         );
         domainEventPublisher.publishTiTrustOnboardingSubmissionAcceptedEvent(
-            EventMapper.mapToTiTrustOnboardingSubmissionAcceptedEvent(submission.getId(), submission.getPartnerId())
+            EventMapper.mapToTiTrustOnboardingSubmissionAcceptedEvent(submitted.getId(), submitted.getPartnerId())
         );
-        var partnerId = submission.getPartnerId();
+        var partnerId = submitted.getPartnerId();
         emailCommandPublisher.submissionAccepted(partnerId);
     }
 

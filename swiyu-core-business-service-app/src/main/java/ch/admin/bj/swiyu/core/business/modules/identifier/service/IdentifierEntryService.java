@@ -12,13 +12,13 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.common.did.DidUtil;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.DidDeactivatedException;
-import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryLimitsDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.*;
+import ch.admin.bj.swiyu.core.business.modules.identifier.exceptions.DidLimitExceededException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.exceptions.IdentifierValidationFailedException;
 import ch.admin.bj.swiyu.registry.identifier.service.IdentifierRegistryService;
 import com.querydsl.core.BooleanBuilder;
@@ -79,11 +79,11 @@ public class IdentifierEntryService {
     }
 
     @Transactional
-    public IdentifierEntryDto createIdentifierEntry(UUID businessEntityId) throws ObjectCountLimitApiException {
+    public IdentifierEntryDto createIdentifierEntry(UUID businessEntityId) {
         log.debug("Creating new identifier entry for businessEntityId {}", businessEntityId);
         var currentLimits = getLimits(businessEntityId); // NOSONAR invoking transactional method is fine here
         if (currentLimits.count().current() >= identifierLimitProperties.defaultMaxCount()) {
-            throw new ObjectCountLimitApiException(
+            throw new DidLimitExceededException(
                 currentLimits.count().relatesTo().toString(),
                 currentLimits.count().current()
             );

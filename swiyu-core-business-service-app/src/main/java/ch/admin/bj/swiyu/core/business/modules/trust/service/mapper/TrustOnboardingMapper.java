@@ -61,7 +61,9 @@ public class TrustOnboardingMapper {
             truncateInstantToMicroseconds(source.getInitiatedAt()),
             truncateInstantToMicroseconds(source.getResubmitRequiredUntil()),
             truncateInstantToMicroseconds(source.getAuditMetadata().getCreatedAt()),
-            truncateInstantToMicroseconds(source.getAuditMetadata().getLastModifiedAt())
+            truncateInstantToMicroseconds(source.getAuditMetadata().getLastModifiedAt()),
+            source.isResubmission(),
+            source.getStatus() == TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT
         );
     }
 

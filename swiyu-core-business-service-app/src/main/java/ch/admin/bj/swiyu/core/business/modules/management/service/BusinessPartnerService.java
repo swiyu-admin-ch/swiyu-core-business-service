@@ -506,6 +506,26 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
     }
 
     /**
+     * Provisions the partner once its base registration is settled: it may act productively from now on. The change
+     * is audited and published as TiBusinessPartnerUpdatedEvent. The legacy payedForDidSlots is left as it is.
+     */
+    @Transactional
+    public void provision(UUID businessPartnerId) {
+        log.info("Provisioning business partner '{}'", businessPartnerId);
+        var businessPartner = businessPartnerRepository
+            .findById(businessPartnerId)
+            .orElseThrow(throwNotFoundException(businessPartnerId));
+        businessPartner.markAsProvisioned();
+        businessPartner = businessPartnerRepository.saveAndFlush(businessPartner);
+        auditPublisher.businessPartnerUpdated(
+            businessPartner.getId().toString(),
+            String.valueOf(businessPartner.getVersion()),
+            AuditMapper.toAuditJson(businessPartner)
+        );
+        publishBusinessPartnerUpdatedEventFor(businessPartner.getId());
+    }
+
+    /**
      * Toggles the hard-delete safeguard of a business partner. While the flag is false,
      * CBS refuses every hard delete of the partner regardless of the caller. Arming a governmental
      * institution is refused by the domain ({@link BusinessEntity#allowHardDelete()}).

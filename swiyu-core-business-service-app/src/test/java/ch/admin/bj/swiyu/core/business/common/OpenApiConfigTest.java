@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bj.swiyu.core.business.common.config.OpenApiConfig;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.models.GroupedOpenApi;
@@ -59,5 +62,26 @@ class OpenApiConfigTest {
         assertThat(openApiConfig.status().getPathsToMatch()).contains("/ping");
         assertThat(openApiConfig.trust().getPathsToMatch()).contains("/ping");
         assertThat(openApiConfig.saferPay().getPathsToMatch()).contains("/ping");
+    }
+
+    @Test
+    void testB2bGroupsMarkPingAsUnauthenticated() {
+        List<GroupedOpenApi> b2bGroups = List.of(
+            openApiConfig.identifier(),
+            openApiConfig.status(),
+            openApiConfig.trust(),
+            openApiConfig.saferPay()
+        );
+        for (GroupedOpenApi group : b2bGroups) {
+            OpenAPI openApi = openApiConfig.api();
+            openApi.path("/ping", new PathItem().get(new Operation().operationId("ping")));
+            group.getOpenApiCustomizers().forEach(customizer -> customizer.customise(openApi));
+
+            Operation ping = openApi.getPaths().get("/ping").getGet();
+            assertThat(ping.getSecurity()).as("empty security list of group %s", group.getGroup()).isEmpty();
+            assertThat(ping.getExtensions())
+                .as("WSO2 auth type override of group %s", group.getGroup())
+                .containsEntry("x-auth-type", "None");
+        }
     }
 }

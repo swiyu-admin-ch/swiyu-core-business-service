@@ -71,6 +71,7 @@ public class RestExceptionMapper {
             case VC_TYPE_METADATA_VALIDATION_FAILED -> ApiErrorCodeDto.VC_TYPE_METADATA_VALIDATION_FAILED;
             case VQPS_PUBLICATION_FAILED -> ApiErrorCodeDto.VQPS_PUBLICATION_FAILED;
             case VQPS_PUBLICATION_WAIT_TIMEOUT -> ApiErrorCodeDto.VQPS_PUBLICATION_WAIT_TIMEOUT;
+            case DELETE_FAILED -> ApiErrorCodeDto.DELETE_FAILED;
         };
     }
 }

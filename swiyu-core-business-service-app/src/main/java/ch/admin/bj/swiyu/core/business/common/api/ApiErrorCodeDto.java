@@ -33,6 +33,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
            | trust_onboarding_document_validation_failed | Indicates that the trust onboarding document validation failed.                       |
            | vc_schema_submission_not_found              | Indicates that the VC schema submission was not found.                                |
            | vc_type_metadata_validation_failed          | Indicates that the VC type metadata validation failed.                                |
+           | delete_failed                               | Indicates that a delete action did fail.                                              |
     """
 )
 public enum ApiErrorCodeDto {
@@ -62,7 +63,8 @@ public enum ApiErrorCodeDto {
     VC_SCHEMA_SUBMISSION_NOT_FOUND("vc_schema_submission_not_found"),
     VC_TYPE_METADATA_VALIDATION_FAILED("vc_type_metadata_validation_failed"),
     VQPS_PUBLICATION_FAILED("vqps_publication_failed"),
-    VQPS_PUBLICATION_WAIT_TIMEOUT("vqps_publication_wait_timeout");
+    VQPS_PUBLICATION_WAIT_TIMEOUT("vqps_publication_wait_timeout"),
+    DELETE_FAILED("delete_failed");
 
     // Keep lowercase values for backwards compatibility.
     private final String code;

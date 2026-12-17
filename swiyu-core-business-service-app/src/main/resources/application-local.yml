@@ -34,6 +34,8 @@ app:
     # Locally the demo data must not make the developer wait five minutes for its effect.
     demo-data-import:
       initial-delay: 5s
+    cleanup-unused-status-lists:
+      initial-delay: 10s
 
 pams:
   mock: true

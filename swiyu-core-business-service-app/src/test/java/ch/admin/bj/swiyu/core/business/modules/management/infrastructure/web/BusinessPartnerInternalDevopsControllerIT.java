@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WithAllTestContainerInitializers
 @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD, scripts = "/delete_business_entities.sql")
 @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD, scripts = "/insert_test_business_entities.sql")
-class DevopsInternalControllerIT {
+class BusinessPartnerInternalDevopsControllerIT {
 
     static final String BASE_URL = "/api/v1/internal/devops/business-partners";
 

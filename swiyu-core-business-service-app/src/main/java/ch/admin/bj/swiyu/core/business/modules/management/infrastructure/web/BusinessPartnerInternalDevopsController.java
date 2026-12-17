@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(value = { "/api/v1/internal/devops/business-partners" })
 @RequiredArgsConstructor
 @Tag(name = "DevOps", description = "Manual triggers for the event-driven business partner sync")
-class DevopsInternalController {
+class BusinessPartnerInternalDevopsController {
 
     private final BusinessPartnerService businessPartnerService;
 

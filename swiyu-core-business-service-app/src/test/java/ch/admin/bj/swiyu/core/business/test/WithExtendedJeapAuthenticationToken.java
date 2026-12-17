@@ -47,6 +47,8 @@ public @interface WithExtendedJeapAuthenticationToken {
 
     String subject() default "subject";
 
+    String issuer() default "test-issuer";
+
     @Slf4j
     class WithExtendedJeapAuthenticationTokenContextFactory
         implements WithSecurityContextFactory<WithExtendedJeapAuthenticationToken>
@@ -55,7 +57,7 @@ public @interface WithExtendedJeapAuthenticationToken {
         @Override
         public SecurityContext createSecurityContext(WithExtendedJeapAuthenticationToken withVendorAuthentication) {
             var authenticationBuilder = JeapAuthenticationTestTokenBuilder.create()
-                .withClaim("iss", "test-issuer")
+                .withClaim("iss", withVendorAuthentication.issuer())
                 .withClaim("name", withVendorAuthentication.displayName())
                 .withClaim("ext_id", withVendorAuthentication.extId())
                 .withFamilyName(withVendorAuthentication.familyName())

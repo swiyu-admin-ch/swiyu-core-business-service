@@ -33,25 +33,13 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @AnalyzeClasses(
     packagesOf = { Application.class },
     importOptions = { ImportOption.DoNotIncludeTests.class, ImportOption.DoNotIncludeJars.class }
 )
 public class ArchitectureTest {
-
-    private static final Pattern MODULE_PACKAGE_PATTERN = Pattern.compile(
-        "ch\\.admin\\.bj\\.swiyu\\.core\\.business\\.modules\\.([^.]+)(?:\\..*)?"
-    );
-
-    private static final Pattern MODULE_DOMAIN_PACKAGE_PATTERN = Pattern.compile(
-        "ch\\.admin\\.bj\\.swiyu\\.core\\.business\\.modules\\.([^.]+)\\.domain(?:\\..*)?"
-    );
 
     @ArchTest
     public static final ArchTests codingRules = ArchTests.in(CodingRules.class);
@@ -65,6 +53,12 @@ public class ArchitectureTest {
     @ArchTest
     public static final ArchTests activePartnerGuardRules = ArchTests.in(ActivePartnerGuardRules.class);
 
+    private static final Pattern MODULE_PACKAGE_PATTERN = Pattern.compile(
+        "ch\\.admin\\.bj\\.swiyu\\.core\\.business\\.modules\\.([^.]+)(?:\\..*)?"
+    );
+    private static final Pattern MODULE_DOMAIN_PACKAGE_PATTERN = Pattern.compile(
+        "ch\\.admin\\.bj\\.swiyu\\.core\\.business\\.modules\\.([^.]+)\\.domain(?:\\..*)?"
+    );
     private static final String ROOT_PACKAGE = "ch.admin.bj.swiyu.core.business..";
     private static final String COMMON_PACKAGE = "ch.admin.bj.swiyu.core.business.common..";
 
@@ -86,6 +80,103 @@ public class ArchitectureTest {
             .whereLayer(Layer.WEB.layerName)
             .mayNotBeAccessedByAnyLayer()
             .ignoreDependency(JavaClass.Predicates.simpleName("DemoDataImportService"), alwaysTrue());
+    }
+
+    private static @NonNull ArchCondition<JavaMethod> onlyBeCalledFromTestsOrDemoDataImportService() {
+        return new ArchCondition<>("only be called from tests or from DemoDataImportService") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                method
+                    .getCallsOfSelf()
+                    .forEach(call -> {
+                        JavaClass caller = call.getOriginOwner();
+                        var allowed =
+                            caller.equals(method.getOwner()) || "DemoDataImportService".equals(caller.getSimpleName());
+                        if (!allowed) {
+                            events.add(
+                                SimpleConditionEvent.violated(
+                                    method,
+                                    method.getFullName() +
+                                        " is annotated with @VisibleForTesting but is called from production code: " +
+                                        call.getDescription()
+                                )
+                            );
+                        }
+                    });
+            }
+        };
+    }
+
+    private static String moduleOf(String packageName) {
+        var matcher = MODULE_PACKAGE_PATTERN.matcher(packageName);
+        return matcher.matches() ? matcher.group(1) : null;
+    }
+
+    private static @NonNull ArchCondition<JavaClass> notAccessDomainPackageOfOtherModules() {
+        return new ArchCondition<>("not access the domain package of another module") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                var originModule = moduleOf(origin.getPackageName());
+                if (originModule == null) {
+                    return;
+                }
+                // demodata -> allow all: the dataimport module may access every module's domain package
+                if ("dataimport".equals(originModule)) {
+                    return;
+                }
+                origin
+                    .getDirectDependenciesFromSelf()
+                    .forEach(dependency -> {
+                        var targetPackage = dependency.getTargetClass().getPackageName();
+                        var domainMatcher = MODULE_DOMAIN_PACKAGE_PATTERN.matcher(targetPackage);
+                        if (domainMatcher.matches() && !originModule.equals(domainMatcher.group(1))) {
+                            var targetModule = domainMatcher.group(1);
+                            // management -> trust.domain: temporary until the deprecated trustVerificationStatus
+                            // field is removed from BusinessPartnerDto.
+                            // to remove in EID-7245: remove this exception
+                            if ("management".equals(originModule) && "trust".equals(targetModule)) {
+                                return;
+                            }
+                            events.add(
+                                SimpleConditionEvent.violated(
+                                    origin,
+                                    "Module '" +
+                                        originModule +
+                                        "' accesses the domain package of module '" +
+                                        targetModule +
+                                        "': " +
+                                        dependency.getDescription()
+                                )
+                            );
+                        }
+                    });
+            }
+        };
+    }
+
+    private static @NonNull ArchCondition<JavaMethod> noReturnTypeFromDomainPackageCondition() {
+        return new ArchCondition<JavaMethod>("not have a return type from the domain layer") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                method
+                    .getReturnType()
+                    .getAllInvolvedRawTypes()
+                    .stream()
+                    .filter(type ->
+                        type
+                            .getPackageName()
+                            .matches(Pattern.quote(ROOT_PACKAGE.replace("..", "")) + ".*\\.domain(\\..+)?")
+                    )
+                    .forEach(type ->
+                        events.add(
+                            SimpleConditionEvent.violated(
+                                method,
+                                method.getFullName() + " returns domain type: " + type.getName()
+                            )
+                        )
+                    );
+            }
+        };
     }
 
     @Getter
@@ -312,18 +403,11 @@ public class ArchitectureTest {
             .ignoreDependency(resideInAPackage("..core.business.modules.dataimport.."), alwaysTrue());
     }
 
-    /** Every write endpoint carries an explicit decision about the active-partner guard. */
+    /**
+     * Every write endpoint carries an explicit decision about the active-partner guard.
+     */
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static class ActivePartnerGuardRules {
-
-        /** Write endpoints that stay open for unprovisioned partners: creating a partner, ops and system endpoints. */
-        private static final Set<String> NOT_GUARDED = Set.of(
-            "BusinessPartnerInternalV2Controller.createBusinessPartner",
-            "BusinessPartnerInternalV3Controller.createBusinessPartner",
-            "BusinessPartnerInternalV2Controller.allowHardDelete",
-            "DevopsInternalController.syncAllBusinessPartners",
-            "DevopsInternalController.syncBusinessPartner"
-        );
 
         @ArchTest
         static final ArchRule write_endpoints_decide_on_the_active_partner_guard = methods()
@@ -332,6 +416,18 @@ public class ArchitectureTest {
             .areAnnotatedWith(RestController.class)
             .and(areWriteEndpoints())
             .should(beGuardedOrExplicitlyNotGuarded());
+
+        /**
+         * Write endpoints that stay open for unprovisioned partners: creating a partner, ops and system endpoints.
+         */
+        private static final Set<String> NOT_GUARDED = Set.of(
+            "BusinessPartnerInternalV2Controller.createBusinessPartner",
+            "BusinessPartnerInternalV3Controller.createBusinessPartner",
+            "BusinessPartnerInternalV2Controller.allowHardDelete",
+            "BusinessPartnerInternalDevopsController.syncAllBusinessPartners",
+            "BusinessPartnerInternalDevopsController.syncBusinessPartner",
+            "StatusInternalDevopsController.deleteUnusedStatusListByBusinessPartner"
+        );
 
         private static DescribedPredicate<JavaMethod> areWriteEndpoints() {
             return new DescribedPredicate<>("are write endpoints") {
@@ -449,102 +545,5 @@ public class ArchitectureTest {
             .should()
             .beInterfaces()
             .allowEmptyShould(true);
-    }
-
-    private static @NonNull ArchCondition<JavaMethod> onlyBeCalledFromTestsOrDemoDataImportService() {
-        return new ArchCondition<>("only be called from tests or from DemoDataImportService") {
-            @Override
-            public void check(JavaMethod method, ConditionEvents events) {
-                method
-                    .getCallsOfSelf()
-                    .forEach(call -> {
-                        JavaClass caller = call.getOriginOwner();
-                        var allowed =
-                            caller.equals(method.getOwner()) || "DemoDataImportService".equals(caller.getSimpleName());
-                        if (!allowed) {
-                            events.add(
-                                SimpleConditionEvent.violated(
-                                    method,
-                                    method.getFullName() +
-                                        " is annotated with @VisibleForTesting but is called from production code: " +
-                                        call.getDescription()
-                                )
-                            );
-                        }
-                    });
-            }
-        };
-    }
-
-    private static String moduleOf(String packageName) {
-        var matcher = MODULE_PACKAGE_PATTERN.matcher(packageName);
-        return matcher.matches() ? matcher.group(1) : null;
-    }
-
-    private static @NonNull ArchCondition<JavaClass> notAccessDomainPackageOfOtherModules() {
-        return new ArchCondition<>("not access the domain package of another module") {
-            @Override
-            public void check(JavaClass origin, ConditionEvents events) {
-                var originModule = moduleOf(origin.getPackageName());
-                if (originModule == null) {
-                    return;
-                }
-                // demodata -> allow all: the dataimport module may access every module's domain package
-                if ("dataimport".equals(originModule)) {
-                    return;
-                }
-                origin
-                    .getDirectDependenciesFromSelf()
-                    .forEach(dependency -> {
-                        var targetPackage = dependency.getTargetClass().getPackageName();
-                        var domainMatcher = MODULE_DOMAIN_PACKAGE_PATTERN.matcher(targetPackage);
-                        if (domainMatcher.matches() && !originModule.equals(domainMatcher.group(1))) {
-                            var targetModule = domainMatcher.group(1);
-                            // management -> trust.domain: temporary until the deprecated trustVerificationStatus
-                            // field is removed from BusinessPartnerDto.
-                            // to remove in EID-7245: remove this exception
-                            if ("management".equals(originModule) && "trust".equals(targetModule)) {
-                                return;
-                            }
-                            events.add(
-                                SimpleConditionEvent.violated(
-                                    origin,
-                                    "Module '" +
-                                        originModule +
-                                        "' accesses the domain package of module '" +
-                                        targetModule +
-                                        "': " +
-                                        dependency.getDescription()
-                                )
-                            );
-                        }
-                    });
-            }
-        };
-    }
-
-    private static @NonNull ArchCondition<JavaMethod> noReturnTypeFromDomainPackageCondition() {
-        return new ArchCondition<JavaMethod>("not have a return type from the domain layer") {
-            @Override
-            public void check(JavaMethod method, ConditionEvents events) {
-                method
-                    .getReturnType()
-                    .getAllInvolvedRawTypes()
-                    .stream()
-                    .filter(type ->
-                        type
-                            .getPackageName()
-                            .matches(Pattern.quote(ROOT_PACKAGE.replace("..", "")) + ".*\\.domain(\\..+)?")
-                    )
-                    .forEach(type ->
-                        events.add(
-                            SimpleConditionEvent.violated(
-                                method,
-                                method.getFullName() + " returns domain type: " + type.getName()
-                            )
-                        )
-                    );
-            }
-        };
     }
 }

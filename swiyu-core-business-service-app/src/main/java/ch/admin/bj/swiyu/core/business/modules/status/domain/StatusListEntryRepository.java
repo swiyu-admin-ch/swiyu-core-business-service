@@ -1,5 +1,7 @@
 package ch.admin.bj.swiyu.core.business.modules.status.domain;
 
+import jakarta.validation.Valid;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,4 +22,15 @@ public interface StatusListEntryRepository extends JpaRepository<StatusListEntry
     List<StatusListEntry> findAllByBusinessEntityId(UUID businessEntityId);
 
     long countByBusinessEntityId(UUID businessEntityId);
+
+    List<StatusListEntry> findAllByUploadCountLessThanEqualAndAuditMetadataCreatedAtBefore(
+        int uploadCount,
+        Instant createdAt
+    );
+
+    List<StatusListEntry> findAllByBusinessEntityIdAndUploadCountLessThanEqualAndAuditMetadataCreatedAtBefore(
+        @Valid UUID businessPartnerId,
+        int uploadCount,
+        Instant createdAt
+    );
 }

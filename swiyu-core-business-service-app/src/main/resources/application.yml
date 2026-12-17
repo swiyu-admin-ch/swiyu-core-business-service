@@ -53,6 +53,11 @@ app:
       # startup jobs so the application is up before the database is rewritten.
       initial-delay: 5m
       repeat-delay: 3650d
+    cleanup-unused-status-lists:
+      enabled: true
+      initial-delay: 10m
+      interval: 1d
+      delete-older-than: 30d
   limits:
     identifier:
       default-max-count: ${LIMITS_IDENTIFIER_DEFAULT_MAX_COUNT:100}
@@ -154,8 +159,8 @@ spring:
       mail.smtp.timeout: ${MAIL_SMTP_TIMEOUT:5000}
       mail.smtp.writetimeout: ${MAIL_SMTP_WRITE_TIMEOUT:5000}
   http:
-      clients.connect-timeout: 10000
-      clients.read-timeout: 30000 # 30 seconds
+    clients.connect-timeout: 10000
+    clients.read-timeout: 30000 # 30 seconds
   jpa:
     open-in-view: false
     properties:

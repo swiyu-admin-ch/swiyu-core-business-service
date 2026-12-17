@@ -5,7 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 4.23.10
+## 4.23.14
+
+### Added
+
+- DevOps endpoint `DELETE /api/v1/internal/devops/status/delete-all-by/business-partner/{businessPartnerId}` to delete
+  all unused (never uploaded) status lists of a business partner created before a given timestamp; requires the
+  `status` `delete` permission
+- Daily scheduled job deleting unused status lists older than 30 days
+- API error code `delete_failed` when a status list cannot be deleted, e.g. because it was already uploaded
+
+### Changed
+
+- Audit trigger resolution centralized in `AuditSupport`, supporting user tokens and the system user used by jobs
+- Tests for deleting old, unused status lists, including the published deletion audit events
+
+## 4.23.13 
+
+### Fixed
+
+- Override tools.jackson.core:jackson-core and jackson-databind to 3.3.1 to remediate SNYK-JAVA-TOOLSJACKSONCORE-24426172 (high)
+- Override com.fasterxml.jackson.core:jackson-core and jackson-databind to 2.23.1 to remediate SNYK-JAVA-COMFASTERXMLJACKSONCORE-24426171 (high)
+
+## 4.23.12
+
+### Changed
+
+- fixed missing uid in demo data setup
+- Upgraded to jeap 4.23.12-SNAPSHOT
+
+## 4.23.11
 
 ### Changed
 
@@ -14,6 +43,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Upgrade org.glassfish.jaxb:jaxb-runtime, jaxb-core and txw2 from 4.0.9 to 4.0.10 to remediate SNYK-JAVA-ORGGLASSFISHJAXB-20883142 (CVE-2026-92877) and drop the Snyk ignore
+
+## 4.23.10
+
+### Changed
+
+- setting missing UID in demo data partners
 
 ## 4.23.9
 

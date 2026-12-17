@@ -315,6 +315,7 @@ public class BusinessEntity {
         this.payedForTrustVerification = source.payedForTrustVerification;
         this.hardDeleteAllowed = source.hardDeleteAllowed;
         this.provisioned = source.provisioned;
+        this.uid = source.uid;
         applyGovernmentalHardDeleteGuard();
     }
 

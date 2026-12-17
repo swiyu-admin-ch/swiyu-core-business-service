@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.23.10-SNAPSHOT</version>
+    <version>4.23.14-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -14,7 +14,7 @@
             from the dependencyManagement section
          -->
         <!-- see https://github.com/jeap-admin-ch/jeap-spring-boot-parent/blob/main/CHANGELOG.md -->
-        <version>42.8.0</version>
+        <version>42.9.0</version>
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
 
@@ -92,6 +92,34 @@
                 <groupId>org.glassfish.jaxb</groupId>
                 <artifactId>txw2</artifactId>
                 <version>4.0.10</version>
+            </dependency>
+            <!-- Override Jackson 3 to >= 3.3.1 to fix SNYK-JAVA-TOOLSJACKSONCORE-24426172 (high, inefficient
+                 algorithmic complexity) in tools.jackson.core:jackson-databind 3.2.4 managed by the jEAP
+                 parent. Core and databind are pinned together to keep the Jackson 3 family consistent.
+                 Remove when the parent manages Jackson >= 3.3.1. -->
+            <dependency>
+                <groupId>tools.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>3.3.1</version>
+            </dependency>
+            <dependency>
+                <groupId>tools.jackson.core</groupId>
+                <artifactId>jackson-databind</artifactId>
+                <version>3.3.1</version>
+            </dependency>
+            <!-- Override Jackson 2 to >= 2.23.1 to fix SNYK-JAVA-COMFASTERXMLJACKSONCORE-24426171 (high,
+                 inefficient algorithmic complexity) in com.fasterxml.jackson.core:jackson-databind 2.22.4.
+                 Core and databind are pinned together to keep the Jackson 2 family consistent.
+                 Remove when the parent manages Jackson >= 2.23.1. -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>2.23.1</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-databind</artifactId>
+                <version>2.23.1</version>
             </dependency>
             <!-- CVE-OVERRIDES End -->
         </dependencies>

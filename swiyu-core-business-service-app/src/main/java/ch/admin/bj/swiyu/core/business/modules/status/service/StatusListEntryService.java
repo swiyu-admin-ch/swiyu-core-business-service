@@ -5,6 +5,7 @@ import ch.admin.bj.swiyu.core.business.common.api.CountLimitDto;
 import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
+import ch.admin.bj.swiyu.core.business.common.audit.AuditSupport;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
@@ -16,10 +17,13 @@ import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryLimitsD
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListsLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntryRepository;
+import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListDeletionFailedException;
 import ch.admin.bj.swiyu.registry.status.common.exception.StatusListNotFoundException;
 import ch.admin.bj.swiyu.registry.status.service.StatusListRegistryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +44,7 @@ public class StatusListEntryService {
     private final StatusListsLimitProperties statusListsLimitProperties;
     private final AuditPublisher auditPublisher;
     private final BusinessPartnerService businessPartnerService;
+    private final AuditSupport auditSupport;
 
     @Transactional(readOnly = true)
     public long count() {
@@ -120,16 +125,12 @@ public class StatusListEntryService {
      */
     @Transactional
     public void hardDeleteByPartnerId(UUID businessEntityId, AuditTrigger trigger) {
-        var entries = statusListEntryRepository.findAllByBusinessEntityId(businessEntityId);
-        log.info("Hard deleting {} status list entries of business partner '{}'", entries.size(), businessEntityId);
-        for (var entry : entries) {
-            auditDeleted(entry, businessEntityId, statusListVcOf(entry), trigger);
-        }
-        statusListRegistryService.hardDelete(entries.stream().map(StatusListEntry::getStatusRegistryEntryId).toList());
-        statusListEntryRepository.deleteAll(entries);
+        internalHardDeleteByPartnerId(businessEntityId, trigger);
     }
 
-    /** {@code null} if a previous, partially completed run already removed it. */
+    /**
+     * {@code null} if a previous, partially completed run already removed it.
+     */
     private String statusListVcOf(StatusListEntry entry) {
         var statusListVc = statusListRegistryService.findStatusListVc(entry.getStatusRegistryEntryId());
         if (statusListVc.isEmpty()) {
@@ -178,5 +179,70 @@ public class StatusListEntryService {
                 PageableUtils.toDbPageableFromUserPageable(StatusListEntryDto.class, StatusListEntry.class, pageable)
             )
             .map(StatusListEntryMapper::toStatusListEntryDto);
+    }
+
+    @Transactional
+    public @NotNull List<@NotNull StatusListEntryDto> deleteAllUnusedStatusListOfBusinessPartnerBefore(
+        @Valid UUID businessPartnerId,
+        @Valid Instant createdAtMustBeBefore
+    ) {
+        var allToDelete =
+            statusListEntryRepository.findAllByBusinessEntityIdAndUploadCountLessThanEqualAndAuditMetadataCreatedAtBefore(
+                businessPartnerId,
+                0,
+                createdAtMustBeBefore
+            );
+
+        allToDelete.forEach(this::hardDeleteUnusedStatusList);
+        log.info(
+            "Identified {} unused status lists for business partner {} and deleted them. {}",
+            allToDelete.size(),
+            businessPartnerId,
+            String.join(
+                ", ",
+                allToDelete
+                    .stream()
+                    .map(d -> d.getStatusRegistryEntryId().toString())
+                    .toList()
+            )
+        );
+        return allToDelete.stream().map(StatusListEntryMapper::toStatusListEntryDto).toList();
+    }
+
+    @Transactional
+    public @NotNull List<@NotNull StatusListEntryDto> deleteAllUnusedStatusListBefore(Instant createdAtMustBeBefore) {
+        var allToDelete = statusListEntryRepository.findAllByUploadCountLessThanEqualAndAuditMetadataCreatedAtBefore(
+            0,
+            createdAtMustBeBefore
+        );
+
+        allToDelete.forEach(this::hardDeleteUnusedStatusList);
+        return allToDelete.stream().map(StatusListEntryMapper::toStatusListEntryDto).toList();
+    }
+
+    private void hardDeleteUnusedStatusList(StatusListEntry toDelete) {
+        if (toDelete.getUploadCount() > 0) {
+            throw new StatusListDeletionFailedException(
+                "Status list is already in use. Upload count: %s".formatted(toDelete.getUploadCount())
+            );
+        }
+        internalHardDeleteStatusList(toDelete, auditSupport.getCurrentAuditTrigger());
+    }
+
+    private void internalHardDeleteStatusList(StatusListEntry toDelete, AuditTrigger trigger) {
+        log.info("Hard deleting {} status list entry.", toDelete.getStatusRegistryEntryId());
+        auditDeleted(toDelete, toDelete.getBusinessEntityId(), statusListVcOf(toDelete), trigger);
+        statusListRegistryService.hardDelete(List.of(toDelete.getStatusRegistryEntryId()));
+        statusListEntryRepository.delete(toDelete);
+    }
+
+    private void internalHardDeleteByPartnerId(UUID businessEntityId, AuditTrigger trigger) {
+        var entries = statusListEntryRepository.findAllByBusinessEntityId(businessEntityId);
+        log.info("Hard deleting {} status list entries of business partner '{}'", entries.size(), businessEntityId);
+        for (var entry : entries) {
+            auditDeleted(entry, businessEntityId, statusListVcOf(entry), trigger);
+        }
+        statusListRegistryService.hardDelete(entries.stream().map(StatusListEntry::getStatusRegistryEntryId).toList());
+        statusListEntryRepository.deleteAll(entries);
     }
 }

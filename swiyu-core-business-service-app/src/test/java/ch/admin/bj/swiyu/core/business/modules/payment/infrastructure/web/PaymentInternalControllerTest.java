@@ -106,6 +106,7 @@ class PaymentInternalControllerTest {
             ProductTypeDto.BASE_REGISTRATION,
             "https://portal.example.com/payment",
             null,
+            null,
             new AmountDto(15000L, "CHF"),
             Instant.now(),
             Instant.now()
@@ -141,6 +142,7 @@ class PaymentInternalControllerTest {
             PaymentStatusDto.SUCCEEDED,
             ProductTypeDto.BASE_REGISTRATION,
             "https://portal.example.com/payment",
+            null,
             null,
             new AmountDto(15000L, "CHF"),
             Instant.now(),
@@ -221,6 +223,7 @@ class PaymentInternalControllerTest {
             PaymentStatusDto.SUCCEEDED,
             ProductTypeDto.BASE_REGISTRATION,
             "https://portal.example.com/payment",
+            null,
             null,
             new AmountDto(15000L, "CHF"),
             Instant.now(),

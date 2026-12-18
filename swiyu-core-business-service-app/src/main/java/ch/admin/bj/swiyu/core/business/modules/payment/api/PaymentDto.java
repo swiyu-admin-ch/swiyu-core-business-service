@@ -20,6 +20,7 @@ public record PaymentDto(
     @NotNull
     @Schema(description = "URL the browser is redirected back to after the payment, incl. the id of the payment.")
     String returnUrl,
+    @Schema(description = "Saferpay URL while the pending payment can still be continued.") String redirectUrl,
     @Schema(description = "When the payment was completed. Only set for succeeded payments.") Instant payedAt,
     @NotNull AmountDto amount,
     @NotNull Instant createdAt,

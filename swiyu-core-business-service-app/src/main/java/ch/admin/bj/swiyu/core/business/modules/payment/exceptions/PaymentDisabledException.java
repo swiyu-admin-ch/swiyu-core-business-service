@@ -9,7 +9,11 @@ import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorC
 public class PaymentDisabledException extends BusinessException {
 
     public PaymentDisabledException() {
-        super("Payment feature is disabled.");
+        this("Payment feature is disabled.");
+    }
+
+    public PaymentDisabledException(String message) {
+        super(message);
     }
 
     @Override

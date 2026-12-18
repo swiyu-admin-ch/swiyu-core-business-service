@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.audit.PaymentAuditDto;
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
@@ -20,6 +21,7 @@ import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInit
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayInitializeResult;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayTransactionStatus;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.OrderPaymentInitiation;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
@@ -41,13 +43,17 @@ import ch.admin.bj.swiyu.messagetype.ti.TiPaymentSucceededEvent;
 import ch.admin.bj.swiyu.messagetype.ti.common.BeanReferenceMessageKey;
 import com.querydsl.core.BooleanBuilder;
 import jakarta.persistence.EntityManager;
+import java.net.URL;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -55,18 +61,31 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 @Slf4j
 public class PaymentService {
 
-    /** Partial unique index of the payment table: at most one PENDING payment per business partner and product. */
+    /** At most one PENDING payment per partner and product; with one open order per product that is one per order. */
     private static final String PENDING_PAYMENT_UNIQUE_INDEX = "payment_business_partner_id_product_pending_key";
+    private static final List<PaymentStatus> ACTIVE_PAYMENT_STATUSES = List.of(
+        PaymentStatus.PENDING,
+        PaymentStatus.SUCCEEDED
+    );
+    private static final Set<String> PAYMENT_DECLINE_ERRORS = Set.of(
+        "3DS_AUTHENTICATION_FAILED",
+        "GENERAL_DECLINED",
+        "TRANSACTION_ABORTED",
+        "TRANSACTION_DECLINED"
+    );
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private final PaymentRepository paymentRepository;
     private final PaymentReturnUrlValidator paymentReturnUrlValidator;
@@ -115,20 +134,134 @@ public class PaymentService {
     }
 
     /**
-     * Initiates a payment for the requested product at its current catalog price, see startPayment.
+     * Legacy: initiates a payment for a product without an order, only for the deprecated payment initiate endpoint.
+     * Orders are paid through {@link #initiateOrderPayment}.
+     *
+     * @deprecated removed together with the payment initiate endpoint (EID-7407)
      */
+    @Deprecated(since = "4.24.9", forRemoval = true)
+    @SuppressWarnings("java:S1133") // removed together with the payment initiate endpoint
     public PaymentInitializationResponseDto initiatePayment(PaymentInitializationRequestDto request) {
         // the returnUrl is supplied by the caller - only accept it if it points to one of our own frontends
         paymentReturnUrlValidator.validate(request.returnUrl());
         businessPartnerService.validateBusinessPartnerExists(request.businessPartnerId());
 
         var product = PaymentMapper.toProductType(request.product());
-        return startPayment(
-            request.businessPartnerId(),
-            request.orderId(),
-            product,
-            Amount.chf(paymentProductCatalog.priceFor(product)),
-            request.returnUrl().toString()
+        if (
+            paymentRepository.existsByBusinessPartnerIdAndProductAndStatus(
+                request.businessPartnerId(),
+                product,
+                PaymentStatus.PENDING
+            )
+        ) {
+            throw alreadyPending(request.orderId());
+        }
+        try {
+            return PaymentMapper.toResponseDto(
+                startPayment(
+                    request.businessPartnerId(),
+                    request.orderId(),
+                    product,
+                    Amount.chf(paymentProductCatalog.priceFor(product)),
+                    request.returnUrl().toString()
+                )
+            );
+        } catch (DataIntegrityViolationException e) {
+            if (isPendingPaymentIndexViolation(e)) {
+                throw alreadyPending(request.orderId());
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Initiates the payment of an order: returns its current attempt if it can still be paid or is already paid,
+     * otherwise starts a new attempt at the catalog price. {@code created} tells whether a new attempt was started.
+     */
+    public OrderPaymentInitiation initiateOrderPayment(
+        UUID businessPartnerId,
+        UUID orderId,
+        ProductType product,
+        URL returnUrl
+    ) {
+        paymentReturnUrlValidator.validate(returnUrl);
+
+        // 1. The current attempt of the order: PENDING (payer may continue) or SUCCEEDED (already paid).
+        var active = findActivePayment(orderId, businessPartnerId, product);
+        // 2. Its Saferpay session expired: ask Saferpay for the outcome first, the payer may have paid meanwhile.
+        if (active.isPresent() && hasExpiredSession(active.get())) {
+            active = resolveExpiredAttempt(active.get(), orderId, businessPartnerId, product);
+        }
+        // 3. Still PENDING or already SUCCEEDED: return it, never charge twice. A PENDING attempt without a running
+        // Saferpay session has no redirect URL then; the caller shows "in progress" and asks again later.
+        if (active.isPresent()) {
+            return new OrderPaymentInitiation(PaymentMapper.toPaymentDto(active.get()), false);
+        }
+
+        // 4. No attempt left (none yet, or the last one FAILED): start a new one.
+        try {
+            var newPayment = startPayment(
+                businessPartnerId,
+                orderId,
+                product,
+                Amount.chf(paymentProductCatalog.priceFor(product)),
+                returnUrl.toString()
+            );
+            return new OrderPaymentInitiation(PaymentMapper.toPaymentDto(newPayment), true);
+        } catch (DataIntegrityViolationException e) {
+            if (!isPendingPaymentIndexViolation(e)) {
+                throw e;
+            }
+            // 5. A parallel request started an attempt first: return that one.
+            var concurrentPayment = findActivePayment(orderId, businessPartnerId, product).orElseThrow(() ->
+                alreadyPending(orderId)
+            );
+            return new OrderPaymentInitiation(PaymentMapper.toPaymentDto(concurrentPayment), false);
+        }
+    }
+
+    /**
+     * Settles the outcome of an attempt whose Saferpay session expired, with the same finalization as the payment
+     * callback, and returns the order's attempt that is still PENDING or SUCCEEDED afterwards, if any.
+     */
+    private Optional<Payment> resolveExpiredAttempt(
+        Payment expired,
+        UUID orderId,
+        UUID businessPartnerId,
+        ProductType product
+    ) {
+        transactionTemplate.executeWithoutResult(_ -> finalizePayment(expired.getId()));
+        return findActivePayment(orderId, businessPartnerId, product);
+    }
+
+    /**
+     * The order's attempt that is PENDING or SUCCEEDED. The legacy initiate endpoint can still add a PENDING attempt
+     * next to a SUCCEEDED one; then the SUCCEEDED attempt wins, so the order is never charged twice.
+     */
+    private Optional<Payment> findActivePayment(UUID orderId, UUID businessPartnerId, ProductType product) {
+        var active = paymentRepository.findAllByOrderIdAndStatusIn(orderId, ACTIVE_PAYMENT_STATUSES);
+        for (var payment : active) {
+            if (!businessPartnerId.equals(payment.getBusinessPartnerId()) || product != payment.getProduct()) {
+                throw new BusinessDataIntegrityViolationException(
+                    "The active payment does not match the partner and product of order '%s'.".formatted(orderId)
+                );
+            }
+        }
+        if (active.size() > 1) {
+            log.warn("Order {} has {} active payments, using the succeeded one if any", orderId, active.size());
+        }
+        return active
+            .stream()
+            .filter(payment -> payment.getStatus() == PaymentStatus.SUCCEEDED)
+            .findFirst()
+            .or(() -> active.stream().findFirst());
+    }
+
+    private static boolean hasExpiredSession(Payment payment) {
+        return (
+            payment.getStatus() == PaymentStatus.PENDING &&
+            payment.getSaferpayExpiration() != null &&
+            !payment.getSaferpayExpiration().isAfter(Instant.now())
         );
     }
 
@@ -193,51 +326,18 @@ public class PaymentService {
         }
     }
 
-    /**
-     * Saves the PENDING payment in its own transaction.
-     *
-     * Special case double click: two requests (A and B) arrive at the same time.
-     * 1. Both pass the "is there already a pending payment?" check, because neither has saved anything yet.
-     * 2. Both try to insert their payment. The database lets A in first and makes B wait, because only
-     *    one PENDING payment per business partner and product is allowed (unique index).
-     * 3. As soon as A is committed, the database rejects B's insert with an error naming that index.
-     * 4. We recognize the index name and answer B with the same error as the check itself (HTTP 400,
-     *    payment already pending) instead of a technical error (HTTP 500).
-     *
-     * So the unique index is the real guarantee; the check in the code only gives the normal case (first
-     * payment already saved) a clean error without relying on a database exception.
-     */
-    private Payment createPendingPaymentInTransaction(
-        UUID businessPartnerId,
-        UUID orderId,
-        ProductType product,
-        Amount amount,
-        String baseReturnUrl
-    ) {
-        try {
-            return transactionTemplate.execute(status ->
-                createPendingPayment(businessPartnerId, orderId, product, amount, baseReturnUrl)
-            );
-        } catch (DataIntegrityViolationException e) {
-            if (isPendingPaymentIndexViolation(e)) {
-                throw alreadyPending(businessPartnerId, product);
-            }
-            // Anything else is unexpected, e.g. the (very unlikely) collision of the random referenceId.
-            throw e;
-        }
-    }
-
     private static boolean isPendingPaymentIndexViolation(DataIntegrityViolationException e) {
-        var message = e.getMostSpecificCause().getMessage();
-        return message != null && message.contains(PENDING_PAYMENT_UNIQUE_INDEX);
+        return (
+            e.getCause() instanceof ConstraintViolationException violation &&
+            PENDING_PAYMENT_UNIQUE_INDEX.equals(violation.getConstraintName())
+        );
     }
 
-    private static PaymentInitializationFailedException alreadyPending(UUID businessPartnerId, ProductType product) {
+    private static PaymentInitializationFailedException alreadyPending(UUID orderId) {
         return new PaymentInitializationFailedException(
             BusinessExceptionErrorCode.PAYMENT_ALREADY_PENDING,
-            "A pending payment for product '%s' already exists for business partner '%s'.".formatted(
-                PaymentMapper.toProductTypeDto(product),
-                businessPartnerId
+            "A pending payment for the partner and product of order '%s' already exists. Refresh the order before trying again.".formatted(
+                orderId
             )
         );
     }
@@ -249,15 +349,6 @@ public class PaymentService {
         Amount amount,
         String baseReturnUrl
     ) {
-        if (
-            paymentRepository.existsByBusinessPartnerIdAndProductAndStatus(
-                businessPartnerId,
-                product,
-                PaymentStatus.PENDING
-            )
-        ) {
-            throw alreadyPending(businessPartnerId, product);
-        }
         var paymentId = UUID.randomUUID();
         var payment = new Payment(
             paymentId,
@@ -282,14 +373,16 @@ public class PaymentService {
      * Saferpay is called with no database transaction open on purpose: a slow or hanging Saferpay must
      * not keep a database connection occupied.
      */
-    private PaymentInitializationResponseDto startPayment(
+    private Payment startPayment(
         UUID businessPartnerId,
         UUID orderId,
         ProductType product,
         Amount amount,
         String baseReturnUrl
     ) {
-        var pending = createPendingPaymentInTransaction(businessPartnerId, orderId, product, amount, baseReturnUrl);
+        var pending = transactionTemplate.execute(_ ->
+            createPendingPayment(businessPartnerId, orderId, product, amount, baseReturnUrl)
+        );
 
         var result = initializeSaferpayPayment(
             pending.getId(),
@@ -302,8 +395,7 @@ public class PaymentService {
             )
         );
 
-        var updated = transactionTemplate.execute(status -> applySaferpayResult(pending.getId(), result));
-        return PaymentMapper.toResponseDto(updated);
+        return transactionTemplate.execute(_ -> applySaferpayResult(pending.getId(), result));
     }
 
     private Payment applySaferpayResult(UUID paymentId, SaferpayInitializeResult result) {
@@ -427,6 +519,12 @@ public class PaymentService {
      */
     @Transactional
     public void finalizePayment(UUID paymentId) {
+        // Checkout and the notification consumer may finalize the same payment at the same time.
+        // A transaction-scoped advisory lock serializes them without locking the row written by REQUIRES_NEW.
+        entityManager
+            .createNativeQuery("select 1 from pg_advisory_xact_lock(hashtextextended(:paymentId, 0))")
+            .setParameter("paymentId", paymentId.toString())
+            .getSingleResult();
         var payment = findPayment(paymentId);
         if (skipFinalizationIfCompleted(payment)) {
             return;
@@ -453,15 +551,22 @@ public class PaymentService {
             // Saferpay already captured this transaction (immediate capture, or a redelivery after our
             // local transaction rolled back). It is paid, so skip Capture but still complete the payment.
             log.info("Payment {} is already CAPTURED after Assert, skipping Capture", paymentId);
-            failCapturedPaymentIfWrongAmount(payment, transaction);
+            rejectCapturedPaymentWithWrongAmount(payment, transaction);
             completePayment(payment, assertResult);
             return;
         }
 
         if (!transaction.isAuthorized()) {
-            log.warn("Payment {} has status '{}' after Assert, marking as FAILED", paymentId, transaction.status());
-            payment.markAsFailed();
-            return;
+            if (
+                SaferpayTransactionStatus.CANCELED.equals(transaction.status()) ||
+                SaferpayTransactionStatus.FAILED.equals(transaction.status())
+            ) {
+                payment.markAsFailed();
+                return;
+            }
+            throw new PaymentFinalizationFailedException(
+                "Payment %s returned unknown status '%s'".formatted(paymentId, transaction.status())
+            );
         }
 
         cancelAuthorizedPaymentIfWrongAmount(payment, transaction);
@@ -483,14 +588,7 @@ public class PaymentService {
         return false;
     }
 
-    /**
-     * Calls Saferpay Assert and returns its result. Every failure marks the payment as FAILED here:
-     * <ul>
-     *   <li>never completed by the payer (no token, or a 4xx other than 401/403): marked in the current
-     *   transaction, returns empty, nobody has to act;</li>
-     *   <li>any other failure: marked in a new transaction, so it survives the rollback, then throws.</li>
-     * </ul>
-     */
+    /** Only a definitive provider result releases the order for a new attempt. */
     private Optional<SaferpayAssertResult> assertPayment(Payment payment) {
         var paymentId = payment.getId();
         var token = payment.getSaferpayToken();
@@ -505,20 +603,18 @@ public class PaymentService {
         try {
             assertResult = saferpayClient.assertPayment(new SaferpayAssertCommand(token));
         } catch (RuntimeException e) {
-            if (isPaymentNotCompleted(e)) {
+            if (isPaymentNotCompleted(payment, e)) {
                 // e.g. the payer abandoned or cancelled the payment page: expected, nobody has to act
                 log.warn("Saferpay Assert reports payment {} as not completed, marking it as FAILED", paymentId, e);
                 payment.markAsFailed();
                 return Optional.empty();
             }
             log.error("Saferpay Assert failed for payment {}", paymentId, e);
-            markFailedInNewTransaction(paymentId);
             throw new PaymentFinalizationFailedException("Saferpay Assert failed for payment " + paymentId, e);
         }
 
         if (assertResult == null || assertResult.transaction() == null) {
             log.error("Saferpay Assert returned no transaction for payment {}", paymentId);
-            markFailedInNewTransaction(paymentId);
             throw new PaymentFinalizationFailedException(
                 "Saferpay Assert returned no transaction for payment " + paymentId
             );
@@ -585,21 +681,26 @@ public class PaymentService {
         transactionTemplateRequiresNew.executeWithoutResult(_ -> markAsFailed(paymentId));
     }
 
-    /**
-     * Saferpay answers Assert with a client error (4xx) when the transaction failed, e.g. the payer cancelled or
-     * never finished the payment page. 401 and 403 are configuration problems and, like 5xx and an unreachable
-     * Saferpay, stay errors.
-     */
-    private static boolean isPaymentNotCompleted(RuntimeException e) {
-        if (!(e instanceof ExternalSystemException external) || external.getHttpStatusCode() == null) {
+    private static boolean isPaymentNotCompleted(Payment payment, RuntimeException e) {
+        if (
+            !(e instanceof ExternalSystemException external) ||
+            !(external.getCause() instanceof RestClientResponseException response) ||
+            !response.getStatusCode().is4xxClientError()
+        ) {
             return false;
         }
-        var status = external.getHttpStatusCode();
-        return (
-            status.is4xxClientError() &&
-            status.value() != HttpStatus.UNAUTHORIZED.value() &&
-            status.value() != HttpStatus.FORBIDDEN.value()
-        );
+        try {
+            var body = JSON_MAPPER.readTree(response.getResponseBodyAsByteArray());
+            var errorName = body == null ? "" : body.path("ErrorName").asString("");
+            return (
+                PAYMENT_DECLINE_ERRORS.contains(errorName) ||
+                ("TRANSACTION_NOT_STARTED".equals(errorName) &&
+                    payment.getSaferpayTransactionId() == null &&
+                    hasExpiredSession(payment))
+            );
+        } catch (JacksonException malformedResponse) {
+            return false;
+        }
     }
 
     /**
@@ -618,19 +719,18 @@ public class PaymentService {
 
     /**
      * Validates amount and currency for an already CAPTURED transaction. On a mismatch the payment is
-     * marked FAILED, but the transaction is not cancelled because the money already moved.
+     * left pending for manual resolution because the money already moved.
      *
      * @param payment the payment being finalized
      * @param transaction the transaction from Saferpay Assert
      */
-    private void failCapturedPaymentIfWrongAmount(Payment payment, SaferpayTransaction transaction) {
+    private void rejectCapturedPaymentWithWrongAmount(Payment payment, SaferpayTransaction transaction) {
         wrongAmountReason(payment, transaction).ifPresent(reason -> {
             log.warn(
-                "Payment {}: {}, discovered a captured payment with wrong amount. Marking it as failed",
+                "Payment {}: {}, discovered a captured payment with wrong amount. Leaving it pending for manual resolution",
                 payment.getId(),
                 reason
             );
-            markFailedInNewTransaction(payment.getId());
             throw new PaymentFinalizationFailedException("Payment " + payment.getId() + ": " + reason);
         });
     }
@@ -678,7 +778,10 @@ public class PaymentService {
             log.info("Payment {}: Saferpay transaction {} cancelled successfully", paymentId, transactionId);
         } catch (RuntimeException e) {
             log.error("Payment {}: Failed to cancel Saferpay transaction {}", paymentId, transactionId, e);
-            // Continue to mark as FAILED even if cancel fails
+            throw new PaymentFinalizationFailedException(
+                "Could not confirm cancellation of Saferpay transaction " + transactionId,
+                e
+            );
         }
     }
 

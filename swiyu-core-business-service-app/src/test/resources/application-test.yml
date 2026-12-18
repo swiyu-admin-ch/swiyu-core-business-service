@@ -215,6 +215,12 @@ payment:
     - type: BASE_REGISTRATION
       description: "swiyu Base Registry"
       price: 15000
+    - type: ADDITIONAL_DID
+      description: "Test DID slot"
+      price: 15000
+    - type: TRUST_REGISTRATION
+      description: "Test trust registration"
+      price: 35000
 
 http:
   max-redirects: 5

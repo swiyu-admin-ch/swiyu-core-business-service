@@ -59,6 +59,8 @@ import org.springframework.data.domain.SliceImpl;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+// The legacy initiatePayment stays tested until it is removed together with its endpoint.
+@SuppressWarnings("java:S5738")
 class PaymentServiceTest {
 
     private static final UUID BUSINESS_PARTNER_ID = UUID.fromString("40f377d5-cd11-458a-944b-0c4f73f2ddaa");
@@ -262,7 +264,12 @@ class PaymentServiceTest {
         // violates the partial unique index
         when(paymentRepository.saveAndFlush(any())).thenThrow(
             new DataIntegrityViolationException(
-                "duplicate key value violates unique constraint \"payment_business_partner_id_product_pending_key\""
+                "duplicate active payment",
+                new org.hibernate.exception.ConstraintViolationException(
+                    "duplicate active payment",
+                    new java.sql.SQLException(),
+                    "payment_business_partner_id_product_pending_key"
+                )
             )
         );
 

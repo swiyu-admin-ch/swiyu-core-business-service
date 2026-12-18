@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.modules.payment.config.PaymentProperties;
+import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
 import java.util.EnumMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -32,8 +33,8 @@ public class PaymentProductCatalog {
 
     private PaymentProperties.Product productFor(ProductType type) {
         var product = products.get(type);
-        if (product == null) {
-            throw new IllegalStateException("No price configured for product type " + type);
+        if (product == null || product.price() == null) {
+            throw new PaymentDisabledException("No payment price is configured for product type " + type + ".");
         }
         return product;
     }

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.24.10
+
+### Fixed
+
+- Resolve Sonar findings in the order payment code and tests: Jackson 3 `asString` instead of the deprecated `asText`,
+  one throwing call per assertion lambda, no unused `throws` clauses, and an explicit suppression where tests still
+  cover the deprecated payment initiate path.
+
+## 4.24.9
+
+### Added
+
+- Start or resume a Saferpay payment from its order. A failed attempt can be retried on the same order after its outcome
+  is confirmed. A successful attempt prevents another charge while the order is awaiting settlement.
+- Expose the Saferpay redirect URL on payments that can still be continued.
+- Default prices for all products: CHF 150 for the base registration and an additional DID slot, CHF 350 for the
+  trust registration.
+
+### Changed
+
+- Reconcile forgotten payment attempts with a default 90-day lookback and keep uncertain outcomes open for resolution.
+
+### Deprecated
+
+- The payment initiate service path without an order, together with its endpoint.
+
 ## 4.23.14
 
 ### Added

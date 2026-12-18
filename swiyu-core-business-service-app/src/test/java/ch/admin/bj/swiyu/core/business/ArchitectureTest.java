@@ -389,6 +389,15 @@ public class ArchitectureTest {
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.trust.[api|service]..")
             )
+            // Order checkout calls the payment module through its service and DTOs.
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.service.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.payment.[api|exceptions|service]..")
+            )
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.order.infrastructure.web.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.payment.api..")
+            )
             // payment -> management (validate the business partner exists before initiating a payment)
             .ignoreDependency(
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.payment.service.."),

@@ -31,8 +31,8 @@ public record PaymentProperties(
      * @param type        name of a ProductType, e.g. BASE_REGISTRATION. A String because config must not
      *                    reference domain types; PaymentProductCatalog checks it at startup.
      * @param description shown to the user on the Saferpay payment page
-     * @param price       in Rappen (CHF minor units), e.g. 15000 = CHF 150.00
+     * @param price       in Rappen (CHF minor units), e.g. 15000 = CHF 150.00. May be absent until set for this stage.
      */
     @Validated
-    public record Product(@NotEmpty String type, @NotEmpty String description, @Min(0) int price) {}
+    public record Product(@NotEmpty String type, @NotEmpty String description, @Min(1) Integer price) {}
 }

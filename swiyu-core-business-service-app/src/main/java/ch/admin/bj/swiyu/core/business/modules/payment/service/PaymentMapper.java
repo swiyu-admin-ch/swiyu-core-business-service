@@ -12,6 +12,7 @@ import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.time.Instant;
 import lombok.experimental.UtilityClass;
 
 @UtilityClass
@@ -34,6 +35,11 @@ public class PaymentMapper {
             toPaymentStatusDto(payment.getStatus()),
             toProductTypeDto(payment.getProduct()),
             payment.getReturnUrl(),
+            payment.getStatus() == PaymentStatus.PENDING &&
+                payment.getSaferpayExpiration() != null &&
+                payment.getSaferpayExpiration().isAfter(Instant.now())
+                ? payment.getSaferpayRedirectUrl()
+                : null,
             payment.getPayedAt(),
             toAmountDto(payment.getAmount()),
             payment.getAuditMetadata().getCreatedAt(),
@@ -94,10 +100,10 @@ public class PaymentMapper {
         Amount amount,
         String returnUrl,
         String saferpayToken,
-        java.time.Instant saferpayExpiration,
+        Instant saferpayExpiration,
         String saferpayRedirectUrl,
         String saferpayTransactionId,
-        java.time.Instant payedAt,
+        Instant payedAt,
         String holdername,
         String paymentMethod,
         Boolean liabilityShift

@@ -10,7 +10,8 @@ public final class SaferpayTransactionStatus {
 
     public static final String AUTHORIZED = "AUTHORIZED";
     public static final String CAPTURED = "CAPTURED";
-    public static final String CANCELLED = "CANCELLED";
+    /** Saferpay spells it with one L; there is no CANCELLED. */
+    public static final String CANCELED = "CANCELED";
     public static final String FAILED = "FAILED";
     public static final String PENDING = "PENDING";
 }

@@ -45,7 +45,7 @@ app:
       # Minutes to wait after the Saferpay session expired, so the webhook can come first
       grace-period-minutes: ${PAYMENT_RECONCILIATION_GRACE_PERIOD_MINUTES:5}
       # Older payments are ignored
-      lookback-hours: ${PAYMENT_RECONCILIATION_LOOKBACK_HOURS:24}
+      lookback-hours: ${PAYMENT_RECONCILIATION_LOOKBACK_HOURS:2160}
       # How many payments are loaded at once, each run handles all of them
       batch-size: ${PAYMENT_RECONCILIATION_BATCH_SIZE:50}
     demo-data-import:
@@ -132,7 +132,13 @@ payment:
   product-catalog:
     - type: BASE_REGISTRATION
       description: "swiyu Base Registry"
-      price: ${PAYMENT_PRICE_BASE_REGISTRATION:15000}
+      price: 15000
+    - type: ADDITIONAL_DID
+      description: "swiyu Additional DID Slot"
+      price: 15000
+    - type: TRUST_REGISTRATION
+      description: "swiyu Trust Registration"
+      price: 35000
 
 saferpay:
   mock: ${SAFERPAY_MOCK:false}

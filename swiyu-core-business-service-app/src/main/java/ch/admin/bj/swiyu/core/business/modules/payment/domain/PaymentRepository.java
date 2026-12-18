@@ -2,6 +2,8 @@ package ch.admin.bj.swiyu.core.business.modules.payment.domain;
 
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
@@ -17,6 +19,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, Queryds
         ProductType product,
         PaymentStatus status
     );
+
+    List<Payment> findAllByOrderIdAndStatusIn(UUID orderId, Collection<PaymentStatus> statuses);
 
     Optional<Payment> findByReferenceId(String referenceId);
 

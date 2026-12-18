@@ -2,6 +2,8 @@ package ch.admin.bj.swiyu.core.business.modules.order.service;
 
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
+import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
@@ -18,10 +20,14 @@ import ch.admin.bj.swiyu.core.business.modules.order.domain.QOrder;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.publisher.OrderEventPublisher;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.OrderPaymentInitiation;
+import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
+import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotSubmittableException;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
 import com.querydsl.core.BooleanBuilder;
+import java.net.URL;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +47,8 @@ public class OrderService {
     private final BusinessPartnerService businessPartnerService;
     private final IdentifierEntryService identifierEntryService;
     private final OrderEventPublisher orderEventPublisher;
+    private final FunctionalityProperties functionalityProperties;
+    private final PaymentService paymentService;
 
     @Transactional(readOnly = true)
     public ProductOfferDto getProductOffer(UUID businessPartnerId, ProductTypeDto productType, UUID submissionId) {
@@ -104,11 +112,33 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderDto getOrder(UUID businessPartnerId, UUID orderId) {
-        return orderRepository
-            .findById(orderId)
-            .filter(order -> order.getBusinessPartnerId().equals(businessPartnerId))
-            .map(OrderMapper::toOrderDto)
-            .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
+        return OrderMapper.toOrderDto(findOrderOfPartner(businessPartnerId, orderId));
+    }
+
+    /**
+     * Starts or resumes the payment of the partner's order. Deliberately not transactional: the payment service calls
+     * Saferpay and opens its own short transactions, so no database transaction stays open during that call.
+     */
+    public OrderPaymentInitiation initiateOrderPayment(UUID businessPartnerId, UUID orderId, URL returnUrl) {
+        if (!Boolean.TRUE.equals(functionalityProperties.paymentEnabled())) {
+            throw new PaymentDisabledException();
+        }
+        var order = findOrderOfPartner(businessPartnerId, orderId);
+        if (order.getStatus() != OrderStatus.PAYMENT_REQUIRED) {
+            throw new ProductNotAvailableException(
+                "Order '%s' cannot be paid because its status is %s.".formatted(orderId, order.getStatus())
+            );
+        }
+        // The timeout job sets this status, as for the product offer.
+        if (
+            order.getProductType() == ProductType.TRUST_REGISTRATION &&
+            trustOnboardingService.getTrustOnboardingSubmission(order.getTrustOnboardingSubmissionId()).timedOut()
+        ) {
+            throw new ProductNotAvailableException(
+                "Order '%s' cannot be paid because its trust submission timed out.".formatted(orderId)
+            );
+        }
+        return paymentService.initiateOrderPayment(businessPartnerId, orderId, order.getProductType(), returnUrl);
     }
 
     @Transactional(readOnly = true)
@@ -172,6 +202,13 @@ public class OrderService {
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);
         orderRepository.deleteByBusinessPartnerId(businessPartnerId);
+    }
+
+    private Order findOrderOfPartner(UUID businessPartnerId, UUID orderId) {
+        return orderRepository
+            .findById(orderId)
+            .filter(order -> order.getBusinessPartnerId().equals(businessPartnerId))
+            .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
     }
 
     /** Settles a free order and announces it, in the same transaction, so its provisioning can start. */

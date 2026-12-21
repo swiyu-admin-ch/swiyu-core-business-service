@@ -50,6 +50,7 @@ public interface BusinessPartnerRepository extends JpaRepository<BusinessEntity,
      * <p>A window rather than an exact day: the job runs once a night, and a night it does not run -
      * deployment, outage, a pod that was down - would otherwise drop that day's reminders for good.
      * Re-sending is prevented by the idempotence id, not by the query being narrow.
+     * <p>Suspended partners are excluded as they get no trust-expiry reminders.
      */
     @Query(
         """

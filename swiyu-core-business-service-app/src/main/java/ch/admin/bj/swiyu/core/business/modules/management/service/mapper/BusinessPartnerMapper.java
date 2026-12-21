@@ -111,10 +111,7 @@ public class BusinessPartnerMapper {
         return switch (source) {
             case DEACTIVATED -> BusinessPartnerIdentityStatus.DEACTIVATED;
             case ACTIVE -> BusinessPartnerIdentityStatus.ACTIVE;
-            // SUSPENDED is produced by TMS once the suspension feature ships (EID-7298); this version does not handle it yet
-            case SUSPENDED -> throw new IllegalStateException(
-                "SUSPENDED business partner identity status is not supported (EID-7298)"
-            );
+            case SUSPENDED -> BusinessPartnerIdentityStatus.SUSPENDED;
         };
     }
 
@@ -157,6 +154,7 @@ public class BusinessPartnerMapper {
         }
         return switch (source) {
             case ACTIVE -> BusinessPartnerIdentityStatusDto.ACTIVE;
+            case SUSPENDED -> BusinessPartnerIdentityStatusDto.SUSPENDED;
             case DEACTIVATED -> BusinessPartnerIdentityStatusDto.DEACTIVATED;
         };
     }

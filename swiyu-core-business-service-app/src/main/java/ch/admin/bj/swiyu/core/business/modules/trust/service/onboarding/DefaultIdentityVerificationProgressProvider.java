@@ -149,7 +149,7 @@ public class DefaultIdentityVerificationProgressProvider implements IdentityVeri
             }
             return IdentityVerificationProgress.of(VERIFICATION_SUCCEEDED);
         }
-        // BPI DEACTIVATED: identity is gone, verification starts over.
+        // BPI SUSPENDED or DEACTIVATED: identity is not trusted, verification starts over.
         return IdentityVerificationProgress.of(VERIFICATION_NOT_STARTED);
     }
 

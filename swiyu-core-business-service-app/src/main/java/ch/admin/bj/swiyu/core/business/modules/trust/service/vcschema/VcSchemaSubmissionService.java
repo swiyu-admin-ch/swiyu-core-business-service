@@ -41,6 +41,7 @@ public class VcSchemaSubmissionService {
         if (!businessPartnerService.isGovernmental(partnerId)) {
             throw new PartnerIsNotGovernmentalException("Business partner is not of type GOVERNMENTAL_INSTITUTION");
         }
+        businessPartnerService.validateNotSuspended(partnerId);
         VcSchemaSubmission vcSchemaSubmission = vcSchemaSubmissionRepository.save(
             new VcSchemaSubmission(partnerId, createVcMetadataTypeDto.vcTypeMetadata())
         );

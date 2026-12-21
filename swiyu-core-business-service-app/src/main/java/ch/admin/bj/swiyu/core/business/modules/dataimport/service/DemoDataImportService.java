@@ -19,6 +19,9 @@ import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntryRepository;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessEntity;
+import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentity;
+import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityRepository;
+import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerRepository;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.pams.PamsClient;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerIdentityService;
@@ -34,7 +37,6 @@ import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.protectedverification.ProtectedVerificationSubmission;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.protectedverification.ProtectedVerificationSubmissionRepository;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
-import ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityUpdatedPayload;
 import ch.admin.bj.swiyu.registry.identifier.domain.DatastoreStatus;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntity;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
@@ -64,6 +66,7 @@ public class DemoDataImportService {
 
     private final BusinessPartnerRepository businessEntityRepository;
     private final BusinessPartnerIdentityService businessPartnerIdentityService;
+    private final BusinessPartnerIdentityRepository businessPartnerIdentityRepository;
     private final IdentifierEntryRepository identifierEntryRepository;
     private final IdentifierDatastoreEntityRepository identifierDatastoreEntityRepository;
     private final PartnerDocumentsRepository partnerDocumentsRepository;
@@ -104,6 +107,7 @@ public class DemoDataImportService {
         }
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void syncBusinessPartnersToPams() {
         var data = Arrays.stream(DemoData.DemoCase.values())
             .map(demoCase -> DemoDataMapper.toBusinessEntity(demoCase.bp))
@@ -376,7 +380,7 @@ public class DemoDataImportService {
     }
 
     /**
-     * Activates the BusinessPartnerIdentity for demo partners with a SUCCEEDED trust onboarding submission.
+     * Applies the BusinessPartnerIdentity for demo partners with a SUCCEEDED trust onboarding submission.
      * Normally set via a real TMS BPI event; demo data applies it directly instead, like the other generate*
      * methods here.
      */
@@ -387,25 +391,51 @@ public class DemoDataImportService {
         Arrays.stream(DemoData.DemoCase.values())
             .filter(demoCase -> demoCase.bp.bpi() != null)
             .forEach(demoCase ->
-                businessPartnerIdentityService.applyUpdatedBusinessPartnerIdentity(
+                applyDemoBusinessPartnerIdentity(
                     demoCase.bp.id(),
-                    new BusinessPartnerIdentityUpdatedPayload(
-                        demoCase.bp.id(),
-                        demoCase.bp.bpi().validUntil(),
-                        demoCase.bp
-                            .identifiers()
-                            .stream()
-                            .filter(DemoData.DemoBusinessPartner.DemoIdentifier::isTrustOnboarded)
-                            .map(DemoData.DemoBusinessPartner.DemoIdentifier::did)
-                            .toList(),
-                        toBusinessPartnerIdentityStatus(demoCase.bp.bpi().status()),
-                        demoCase.bp.bpi().validUntil().minus(10, ChronoUnit.DAYS),
-                        demoCase.bp.uid(),
-                        demoCase.bp.names(),
-                        1L
-                    )
+                    demoCase.bp.bpi().validUntil(),
+                    demoCase.bp
+                        .identifiers()
+                        .stream()
+                        .filter(DemoData.DemoBusinessPartner.DemoIdentifier::isTrustOnboarded)
+                        .map(DemoData.DemoBusinessPartner.DemoIdentifier::did)
+                        .toList(),
+                    toBusinessPartnerIdentityStatus(demoCase.bp.bpi().status()),
+                    demoCase.bp.bpi().validUntil().minus(10, ChronoUnit.DAYS),
+                    demoCase.bp.uid(),
+                    demoCase.bp.names(),
+                    1L
                 )
             );
+    }
+
+    private void applyDemoBusinessPartnerIdentity(
+        UUID partnerId,
+        Instant validUntil,
+        List<String> trustedIdentifier,
+        BusinessPartnerIdentityStatus status,
+        Instant lastActivated,
+        String uid,
+        Map<String, String> entityName,
+        Long tmsVersion
+    ) {
+        var bpi = businessPartnerIdentityRepository.findById(partnerId);
+        if (bpi.isPresent()) {
+            bpi.get().apply(validUntil, trustedIdentifier, status, lastActivated, uid, entityName, tmsVersion);
+        } else {
+            businessPartnerIdentityRepository.save(
+                new BusinessPartnerIdentity(
+                    partnerId,
+                    validUntil,
+                    trustedIdentifier,
+                    status,
+                    lastActivated,
+                    uid,
+                    entityName,
+                    tmsVersion
+                )
+            );
+        }
     }
 
     /**

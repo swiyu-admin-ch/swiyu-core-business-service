@@ -653,10 +653,7 @@ public class PaymentService {
         );
 
         transactionalOutbox.sendMessage(
-            TiPaymentSucceededEventBuilder.create()
-                .idempotenceId(payment.getId().toString())
-                .paymentId(payment.getId())
-                .build(),
+            TiPaymentSucceededEventBuilder.create().paymentId(payment.getId()).build(),
             messageKey(TiPaymentSucceededEvent.TypeRef.DEFAULT_TOPIC, payment.getId()),
             TiPaymentSucceededEvent.TypeRef.DEFAULT_TOPIC
         );

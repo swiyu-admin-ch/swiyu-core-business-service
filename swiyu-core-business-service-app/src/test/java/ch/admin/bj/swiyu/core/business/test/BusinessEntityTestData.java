@@ -229,7 +229,20 @@ public class BusinessEntityTestData {
             BusinessPartnerIdentityStatus.DEACTIVATED,
             Instant.now(),
             "CHE-123.456.789",
-            Map.of("default", "Test Partner AG"),
+            Map.of("default", "Test Deactivated Partner AG"),
+            1L
+        );
+    }
+
+    public static BusinessPartnerIdentity suspendedBusinessPartnerIdentity(UUID partnerId) {
+        return new BusinessPartnerIdentity(
+            partnerId,
+            null,
+            List.of("did:example:partner1", "did:example:partner2"),
+            BusinessPartnerIdentityStatus.SUSPENDED,
+            Instant.now(),
+            "CHE-123.456.789",
+            Map.of("default", "Test Suspended Partner AG"),
             1L
         );
     }

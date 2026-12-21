@@ -725,4 +725,234 @@ class DefaultIdentityVerificationProgressProviderTest {
         );
         return partner;
     }
+
+    // -------------------------------------------------------------------------
+    // BPI SUSPENDED - should behave like DEACTIVATED for verification progress
+    // -------------------------------------------------------------------------
+
+    @Test
+    void suspendedBpi_latestSubmissionSucceeded_returnsVerificationNotStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(VERIFICATION_NOT_STARTED);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionUnsubmittedTimeout_returnsVerificationNotStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, UNSUBMITTED_TIMEOUT));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(VERIFICATION_NOT_STARTED);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_lastSubmissionRejected_returnsReVerificationRejected() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, REJECTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_REJECTED);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionProfileChangeMandatoryRejected_returnsReVerificationRejected() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(PROFILE_CHANGE_MANDATORY, REJECTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_REJECTED);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_lastSubmissionProfileChangeVoluntaryRejected_returnsReVerificationRejected() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(PROFILE_CHANGE_VOLUNTARY, REJECTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_REJECTED);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionUnsubmitted_returnsReVerificationStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, UNSUBMITTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionUnsubmittedCloseToLimit_returnsReVerificationStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submissionUnsubmittedCloseToLimit());
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionProfileChangeMandatoryUnsubmitted_returnsReVerificationStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(
+            submission(REGISTRATION, SUCCEEDED),
+            submission(PROFILE_CHANGE_MANDATORY, UNSUBMITTED)
+        );
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionProfileChangeVoluntaryUnsubmitted_returnsReVerificationStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(
+            submission(REGISTRATION, SUCCEEDED),
+            submission(PROFILE_CHANGE_VOLUNTARY, UNSUBMITTED)
+        );
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionRenewalUnsubmitted_returnsReVerificationStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(RENEWAL, UNSUBMITTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionUnsubmittedWithSubmittedAt_returnsVerificationInformationRequestedStarted() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submissionUnsubmittedWithSubmittedAt());
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(VERIFICATION_INFORMATION_REQUESTED_STARTED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionSubmitted_returnsReVerificationInProgress() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, SUBMITTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_IN_PROGRESS);
+        assertThat(progress.maxDateForStatus()).isNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionProfileChangeMandatoryResubmitted_returnsReVerificationInProgress() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(
+            submission(REGISTRATION, SUCCEEDED),
+            submission(PROFILE_CHANGE_MANDATORY, RESUBMITTED)
+        );
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_IN_PROGRESS);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionProfileChangeVoluntaryResubmitted_returnsReVerificationInProgress() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(
+            submission(REGISTRATION, SUCCEEDED),
+            submission(PROFILE_CHANGE_VOLUNTARY, RESUBMITTED)
+        );
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_IN_PROGRESS);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionRenewalResubmitted_returnsReVerificationInProgress() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(RENEWAL, RESUBMITTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_IN_PROGRESS);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionResubmitted_returnsReVerificationInProgress() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, RESUBMITTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(RE_VERIFICATION_IN_PROGRESS);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    @Test
+    void suspendedBpi_latestSubmissionInformationRequested_returnsVerificationInformationRequestedRequired() {
+        // Given
+        var partner = partnerWithSuspendedIdentity();
+        var submissions = List.of(submission(REGISTRATION, SUCCEEDED), submission(REGISTRATION, INFORMATION_REQUESTED));
+        // When
+        var progress = computeVerificationProgress(partner, submissions);
+        // Then
+        assertThat(progress.status()).isEqualTo(VERIFICATION_INFORMATION_REQUESTED_REQUIRED);
+        assertThat(progress.maxDateForStatus()).isNotNull();
+    }
+
+    private static BusinessEntity partnerWithSuspendedIdentity() {
+        var partner = businessPartnerA();
+        ReflectionTestUtils.setField(
+            partner,
+            "businessPartnerIdentity",
+            suspendedBusinessPartnerIdentity(partner.getId())
+        );
+        return partner;
+    }
 }

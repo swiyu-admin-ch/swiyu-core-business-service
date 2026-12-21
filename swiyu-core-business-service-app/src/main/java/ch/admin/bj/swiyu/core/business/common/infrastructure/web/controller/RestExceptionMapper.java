@@ -48,6 +48,7 @@ public class RestExceptionMapper {
             case PARTNER_IS_NOT_GOVERNMENTAL -> ApiErrorCodeDto.PARTNER_IS_NOT_GOVERNMENTAL;
             case PARTNER_IS_NOT_TRUSTED -> ApiErrorCodeDto.PARTNER_IS_NOT_TRUSTED;
             case PARTNER_NOT_PROVISIONED -> ApiErrorCodeDto.PARTNER_NOT_PROVISIONED;
+            case PARTNER_SUSPENDED -> ApiErrorCodeDto.PARTNER_SUSPENDED;
             case BUSINESS_DATA_INTEGRITY_VIOLATION -> ApiErrorCodeDto.BUSINESS_DATA_INTEGRITY_VIOLATION;
             case CRYPTO_INTEGRITY_VALIDATION_FAILED -> ApiErrorCodeDto.CRYPTO_INTEGRITY_VALIDATION_FAILED;
             // Direct identifier creation still returns its existing HTTP error code. EHS uses the specific DID code.

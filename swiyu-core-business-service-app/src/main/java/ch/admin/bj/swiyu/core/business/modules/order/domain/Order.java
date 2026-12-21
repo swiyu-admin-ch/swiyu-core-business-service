@@ -2,7 +2,6 @@ package ch.admin.bj.swiyu.core.business.modules.order.domain;
 
 import ch.admin.bj.swiyu.core.business.common.domain.AuditMetadata;
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
-import com.google.common.annotations.VisibleForTesting;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -88,8 +87,7 @@ public class Order {
         this.paymentNotRequiredReason = reason;
     }
 
-    /** Settles the order as paid, e.g. for demo data with a succeeded payment. */
-    @VisibleForTesting
+    /** Settles the order after its payment succeeded. */
     public void settlePaid() {
         this.status = OrderStatus.SETTLED;
         this.paid = true;

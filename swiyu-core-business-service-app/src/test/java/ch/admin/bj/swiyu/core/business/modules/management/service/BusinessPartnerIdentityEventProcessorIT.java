@@ -19,7 +19,12 @@ import ch.admin.bj.swiyu.core.business.modules.trust.domain.publisher.DomainEven
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityDeactivatedPayload;
+import ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityUpdatedPayload;
 import ch.admin.bj.swiyu.messagetype.ti.TiBusinessPartnerIdentityDeactivatedEvent;
+import ch.admin.bj.swiyu.messagetype.ti.TiBusinessPartnerIdentityUpdatedEvent;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -96,6 +101,34 @@ class BusinessPartnerIdentityEventProcessorIT {
         verify(emailCommandPublisher).trustIdentityExpired(partnerId);
     }
 
+    @Test
+    void storesTheSuspendedStatusFromAnUpdatedEvent() {
+        var partnerId = givenPartnerWithActiveIdentity();
+
+        processor.processUpdatedEvent(
+            updatedEvent(partnerId, ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus.SUSPENDED)
+        );
+
+        var identity = repos.businessPartner.findById(partnerId).orElseThrow().getBusinessPartnerIdentity();
+        assertThat(identity.getStatus()).isEqualTo(BusinessPartnerIdentityStatus.SUSPENDED);
+        assertThat(identity.getUid()).isEqualTo("CHE-123.456.789");
+        // a suspension is no expiry - the partner is not notified
+        verifyNoInteractions(emailCommandPublisher);
+        // BPI changes originate from TMS - publishing the sync event here would echo them back
+        verifyNoInteractions(domainEventPublisher);
+    }
+
+    @Test
+    void storesTheActiveStatusFromAnUpdatedEvent() {
+        var partnerId = givenPartnerWithActiveIdentity();
+
+        processor.processUpdatedEvent(
+            updatedEvent(partnerId, ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus.ACTIVE)
+        );
+
+        assertThat(identityStatusOf(partnerId)).isEqualTo(BusinessPartnerIdentityStatus.ACTIVE);
+    }
+
     private UUID givenPartnerWithActiveIdentity() {
         var partner = repos.businessPartner.save(businessPartnerOfTypeGov(UUID.randomUUID()));
         repos.businessPartnerIdentity.saveAndFlush(businessPartnerIdentity(partner.getId()));
@@ -128,6 +161,38 @@ class BusinessPartnerIdentityEventProcessorIT {
         );
 
         var event = mock(TiBusinessPartnerIdentityDeactivatedEvent.class);
+        when(event.getIdentity()).thenReturn(identity);
+        when(event.getType()).thenReturn(type);
+        when(event.getPayload()).thenReturn(payload);
+        return event;
+    }
+
+    /**
+     * Same stubbing as {@link #deactivatedEvent(UUID, String)}; the payload is a real Avro payload, so the
+     * status passes through the actual message-type to domain mapping.
+     */
+    private static TiBusinessPartnerIdentityUpdatedEvent updatedEvent(
+        UUID partnerId,
+        ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus status
+    ) {
+        var identity = mock(AvroDomainEventIdentity.class);
+        when(identity.getIdempotenceId()).thenReturn(UUID.randomUUID().toString());
+
+        var type = mock(AvroDomainEventType.class);
+        when(type.getName()).thenReturn("TiBusinessPartnerIdentityUpdatedEvent");
+
+        var payload = new BusinessPartnerIdentityUpdatedPayload(
+            partnerId,
+            Instant.now().plusSeconds(3600),
+            List.of("did:example:partner1", "did:example:partner2"),
+            status,
+            Instant.now(),
+            "CHE-123.456.789",
+            Map.of("default", "Test Partner AG"),
+            2L
+        );
+
+        var event = mock(TiBusinessPartnerIdentityUpdatedEvent.class);
         when(event.getIdentity()).thenReturn(identity);
         when(event.getType()).thenReturn(type);
         when(event.getPayload()).thenReturn(payload);

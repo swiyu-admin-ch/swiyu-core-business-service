@@ -1,6 +1,8 @@
 package ch.admin.bj.swiyu.core.business.modules.management.domain;
 
 import static ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil.fromSingleName;
+import static ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus.ACTIVE;
+import static ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus.SUSPENDED;
 
 import ch.admin.bj.swiyu.core.business.common.domain.Address;
 import ch.admin.bj.swiyu.core.business.common.domain.AuditMetadata;
@@ -286,10 +288,7 @@ public class BusinessEntity {
      * Returns true if the business partner identity is currently ACTIVE (trusted).
      */
     public boolean isBusinessPartnerIdentityActive() {
-        return (
-            businessPartnerIdentity != null &&
-            businessPartnerIdentity.getStatus() == BusinessPartnerIdentityStatus.ACTIVE
-        );
+        return (businessPartnerIdentity != null && businessPartnerIdentity.getStatus() == ACTIVE);
     }
 
     /** The partner's base registration is provisioned: it may act productively from now on. */
@@ -331,15 +330,10 @@ public class BusinessEntity {
      * @return LocalizedMap
      */
     public Map<String, String> getEffectiveName() {
-        // If BPI is ACTIVE the trust management service owns the canonical name.
+        // If BPI is ACTIVE or SUSPENDED the trust management service owns the canonical name.
         // Otherwise, use the self-declared entity name.
         var bpi = this.getBusinessPartnerIdentity();
-        if (
-            bpi != null &&
-            bpi.getStatus() ==
-            ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus.ACTIVE &&
-            bpi.getEntityName() != null
-        ) {
+        if (bpi != null && (bpi.getStatus() == ACTIVE || bpi.getStatus() == SUSPENDED) && bpi.getEntityName() != null) {
             return bpi.getEntityName();
         } else {
             return this.getEntityName();

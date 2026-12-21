@@ -7,6 +7,7 @@ import ch.admin.bj.swiyu.core.business.common.domain.Language;
 import ch.admin.bj.swiyu.core.business.modules.dataimport.domain.DemoData;
 import ch.admin.bj.swiyu.core.business.modules.documents.api.PartnerDocumentTypeDto;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessEntity;
+import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDocumentTypeDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.Signatory;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.SigningRule;
@@ -114,12 +115,13 @@ public class DemoDataMapper {
         };
     }
 
-    public static ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus toBusinessPartnerIdentityStatus(
+    public static BusinessPartnerIdentityStatus toBusinessPartnerIdentityStatus(
         DemoData.DemoBusinessPartner.DemoBusinessPartnerIdentity.DemoBusinessPartnerIdentityStatus status
     ) {
         return switch (status) {
-            case DEACTIVATED -> ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus.DEACTIVATED;
-            case ACTIVE -> ch.admin.bj.swiyu.messagetype.ti.BusinessPartnerIdentityStatus.ACTIVE;
+            case DEACTIVATED -> BusinessPartnerIdentityStatus.DEACTIVATED;
+            case ACTIVE -> BusinessPartnerIdentityStatus.ACTIVE;
+            case SUSPENDED -> BusinessPartnerIdentityStatus.SUSPENDED;
         };
     }
 

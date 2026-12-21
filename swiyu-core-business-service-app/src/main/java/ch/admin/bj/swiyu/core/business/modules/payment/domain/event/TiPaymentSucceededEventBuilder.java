@@ -11,7 +11,6 @@ public class TiPaymentSucceededEventBuilder
 {
 
     private UUID paymentId;
-    private boolean isIdempotenceIdOverwritten = false;
 
     private TiPaymentSucceededEventBuilder() {
         super(TiPaymentSucceededEvent::new);
@@ -24,12 +23,6 @@ public class TiPaymentSucceededEventBuilder
     public TiPaymentSucceededEventBuilder paymentId(UUID paymentId) {
         this.paymentId = paymentId;
         return this;
-    }
-
-    @Override
-    public TiPaymentSucceededEventBuilder idempotenceId(String idempotenceId) {
-        isIdempotenceIdOverwritten = true;
-        return super.idempotenceId(idempotenceId);
     }
 
     @Override
@@ -49,12 +42,10 @@ public class TiPaymentSucceededEventBuilder
 
     @Override
     public TiPaymentSucceededEvent build() {
-        if (!isIdempotenceIdOverwritten) {
-            super.idempotenceId(UUID.randomUUID().toString());
-        }
-        if (this.paymentId == null) {
+        if (paymentId == null) {
             throw AvroMessageBuilderException.propertyNull("payload.paymentId");
         }
+        super.idempotenceId(paymentId.toString());
         PaymentSucceededPayload payload = PaymentSucceededPayload.newBuilder().setPaymentId(paymentId).build();
         setPayload(payload);
         return super.build();

@@ -188,6 +188,7 @@ public class TrustOnboardingService {
         var submissionType =
             request.submissionType() != null ? request.submissionType() : TrustOnboardingSubmissionTypeDto.REGISTRATION;
         validateIsExpectedSubmissionType(submissionType, inProgressEntry);
+        businessPartnerService.validateNotSuspended(request.partnerId());
         if (inProgressEntry != null) {
             // tech debt: the functionality should be split towards create and update, but therefore some EMC with portal UI is needed
             log.info(
@@ -475,6 +476,7 @@ public class TrustOnboardingService {
 
         validator.validateCanSubmit(submission, businessPartnerType);
         validateReVerificationCoversEveryTrustedDid(submission);
+        businessPartnerService.validateNotSuspended(submission.getPartnerId());
 
         submission.markAsSubmitted();
         var submitted = trustOnboardingSubmissionRepository.saveAndFlush(submission);

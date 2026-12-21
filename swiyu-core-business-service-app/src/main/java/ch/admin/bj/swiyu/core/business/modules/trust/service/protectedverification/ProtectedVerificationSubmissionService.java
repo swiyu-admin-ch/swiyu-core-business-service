@@ -50,6 +50,7 @@ public class ProtectedVerificationSubmissionService {
                 )
             );
         }
+        businessPartnerService.validateNotSuspended(dto.partnerId());
 
         var protectedVerificationSubmission = protectedVerificationSubmissionRepository.save(
             new ProtectedVerificationSubmission(

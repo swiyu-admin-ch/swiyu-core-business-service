@@ -52,6 +52,7 @@ import org.springframework.context.annotation.Configuration;
         TiSendEmailCommand.TypeRef.class,
         TiHardDeleteBusinessPartnerCommand.TypeRef.class,
         TiPaymentChangeNotificationReceivedEvent.TypeRef.class,
+        TiPaymentSucceededEvent.TypeRef.class,
         TiOrderSettledEvent.TypeRef.class,
     }
 )

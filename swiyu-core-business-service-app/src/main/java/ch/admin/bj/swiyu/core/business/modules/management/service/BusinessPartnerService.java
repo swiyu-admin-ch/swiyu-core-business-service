@@ -18,10 +18,7 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.common.domain.Address;
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
 import ch.admin.bj.swiyu.core.business.common.email.ExpiringPartnerIdentity;
-import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
-import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
-import ch.admin.bj.swiyu.core.business.common.exceptions.HardDeleteNotAllowedException;
-import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.common.exceptions.*;
 import ch.admin.bj.swiyu.core.business.common.security.BusinessPartnerProvisioningLookup;
 import ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil;
 import ch.admin.bj.swiyu.core.business.common.trust.BusinessPartnerEventPublisher;
@@ -45,6 +42,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -130,7 +128,7 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
      * RE_VERIFICATION_STARTED          → RE_VERIFICATION_STARTED
      * RE_VERIFICATION_IN_PROGRESS      → RE_VERIFICATION_IN_PROGRESS
      * RE_VERIFICATION_REJECTED         → VERIFIED if the BPI is still ACTIVE (rejected voluntary profile change),
-     *                                    NOT_VERIFIED otherwise (e.g. rejected mandatory profile change)
+     *                                    NOT_VERIFIED otherwise (e.g. rejected mandatory profile change, or SUSPENDED)
      * RE_VERIFICATION_SUCCEEDED        → VERIFIED
      * </pre>
      */
@@ -219,8 +217,8 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
 
     /**
      * Updates a business partner from the new PUT endpoint.
-     * If the partner's BPI is ACTIVE (trusted), only address and contact are updated.
-     * If not ACTIVE (not yet verified), name and uid can also be changed.
+     * If the partner's BPI is ACTIVE (trusted) or SUSPENDED, only address and contact are updated.
+     * If not ACTIVE/SUSPENDED (not yet verified), name and uid can also be changed.
      */
     @Transactional
     public BusinessPartnerDto updateBusinessPartnerFromPortal(UUID businessPartnerId, BusinessPartnerUpdateDto dto) {
@@ -234,12 +232,17 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
         var address = toAddress(dto.address());
 
         var oldName = businessPartner.getEffectiveName();
-        if (businessPartner.isBusinessPartnerIdentityActive()) {
-            // BPI is ACTIVE: name and uid are owned by TMS and must not be overwritten.
+        var bpi = businessPartner.getBusinessPartnerIdentity();
+        var isNameLocked =
+            bpi != null &&
+            (bpi.getStatus() == BusinessPartnerIdentityStatus.ACTIVE ||
+                bpi.getStatus() == BusinessPartnerIdentityStatus.SUSPENDED);
+        if (isNameLocked) {
+            // BPI is ACTIVE or SUSPENDED: name and uid are owned by TMS and must not be overwritten.
             // Only the irrelevant info (address + contact) may change, and only when provided.
             businessPartner.applyPartialUpdateFromPortal(null, null, contact, address);
         } else {
-            // BPI not yet ACTIVE: also allow name and uid updates. Blank values are ignored so
+            // BPI not yet ACTIVE/SUSPENDED: also allow name and uid updates. Blank values are ignored so
             // PAMS is never updated with an empty name/uid.
             businessPartner.applyPartialUpdateFromPortal(dto.name(), dto.uid(), contact, address);
         }
@@ -384,7 +387,7 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
             }
             return IdentityVerificationProgressDto.of(VERIFICATION_SUCCEEDED);
         }
-        // BPI DEACTIVATED: identity is gone, verification starts over.
+        // BPI SUSPENDED or DEACTIVATED: identity is not trusted, verification starts over.
         return IdentityVerificationProgressDto.of(VERIFICATION_NOT_STARTED);
     }
 
@@ -686,6 +689,28 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
             .orElse(false);
     }
 
+    /**
+     * Throws a {@link PartnerIsSuspendedException} if the partner is suspended.
+     * Used to guard trust-relevant operations.
+     */
+    @Transactional(readOnly = true)
+    public void validateNotSuspended(UUID partnerId) {
+        if (partnerId == null) {
+            throw new PartnerIsSuspendedException(
+                "Business partner '%s' not found, trust-relevant operations are not allowed".formatted(partnerId)
+            );
+        }
+
+        businessPartnerRepository
+            .findById(partnerId)
+            .map(hasStatusSuspended())
+            .orElseThrow(() ->
+                new PartnerIsSuspendedException(
+                    "Business partner '%s' is suspended, trust-relevant operations are not allowed".formatted(partnerId)
+                )
+            );
+    }
+
     @Transactional(readOnly = true)
     public BusinessPartnerTypeDto getBusinessPartnerType(UUID partnerId) {
         if (partnerId == null) {
@@ -724,6 +749,12 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
                 "The business partner does not exist in this environment."
             );
         }
+    }
+
+    private static @NonNull Function<BusinessEntity, Boolean> hasStatusSuspended() {
+        return bp ->
+            bp.getBusinessPartnerIdentity() != null &&
+            bp.getBusinessPartnerIdentity().getStatus() == BusinessPartnerIdentityStatus.SUSPENDED;
     }
 
     /**

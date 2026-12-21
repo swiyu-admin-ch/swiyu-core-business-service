@@ -5,6 +5,7 @@ import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundExcepti
 import ch.admin.bj.swiyu.core.business.common.exceptions.ValidationException;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerIdentityService;
+import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionCreateRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionInternalDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustAdditionalDidsSubmissionResponseDto;
@@ -35,6 +36,7 @@ public class TrustAdditionalDidsService {
     private static final String SUBMISSION_WITH_ID_NOT_FOUND = "TrustAdditionalDidsSubmission with id '%s' not found.";
 
     private final BusinessPartnerIdentityService businessPartnerIdentityService;
+    private final BusinessPartnerService businessPartnerService;
     private final DomainEventPublisher domainEventPublisher;
     private final EmailCommandPublisher emailCommandPublisher;
     private final IdentifierEntryService identifierEntryService;
@@ -59,6 +61,7 @@ public class TrustAdditionalDidsService {
         UUID partnerId,
         TrustAdditionalDidsSubmissionCreateRequestDto dto
     ) {
+        businessPartnerService.validateNotSuspended(partnerId);
         validatePermissionDid(partnerId, dto.permissionDid());
         validateDidsToAdd(partnerId, dto.didsToAdd());
 
@@ -94,6 +97,8 @@ public class TrustAdditionalDidsService {
             errors.reject("EDITING_BLOCKED", "Submission is not in UNSUBMITTED state");
             throw new ValidationException("Submission is not in UNSUBMITTED state", errors);
         }
+
+        businessPartnerService.validateNotSuspended(partnerId);
 
         var allRequiredPops = new ArrayList<ProofOfPossession>();
         allRequiredPops.add(submission.getPermissionDid());

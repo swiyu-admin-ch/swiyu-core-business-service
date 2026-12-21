@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding;
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.DEFAULT_ENTITY;
 import static ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.*;
 import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
+import ch.admin.bj.swiyu.core.business.common.exceptions.PartnerIsSuspendedException;
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.trust.config.TrustOnboardingSubmissionLimitProperties;
@@ -223,5 +225,37 @@ class TrustOnboardingServiceTest {
         assertThat(response.createdAt()).isNull();
         assertThat(response.submittedAt()).isNull();
         assertThat(response.updatedAt()).isNull();
+    }
+
+    @Test
+    void createTrustOnboardingSubmission_suspendedPartner_throwsPartnerIsSuspendedException() {
+        var partnerId = UUID.randomUUID();
+        var submissionRepository = mock(TrustOnboardingSubmissionRepository.class);
+        var mockBusinessPartnerService = mock(BusinessPartnerService.class);
+        doThrow(new PartnerIsSuspendedException("Business partner '" + partnerId + "' is suspended"))
+            .when(mockBusinessPartnerService)
+            .validateNotSuspended(partnerId);
+
+        var trustOnboardingServiceWithSuspended = new TrustOnboardingService(
+            mock(DomainEventPublisher.class),
+            submissionRepository,
+            mock(TrustOnboardingSubmissionDomainService.class),
+            mockBusinessPartnerService,
+            mock(TrustOnboardingSubmissionOnSubmitValidator.class),
+            mock(ProofOfPossessionValidator.class),
+            mock(PartnerDocumentService.class),
+            mock(TrustDeclarationOfIntentPdfService.class),
+            mock(TrustOnboardingSubmissionDocumentValidator.class),
+            mock(TrustOnboardingSubmissionValidator.class),
+            mock(TrustOnboardingSubmissionLimitProperties.class),
+            mock(DeclarationOfIntentValidator.class),
+            mock(AuditPublisher.class),
+            mock(EmailCommandPublisher.class)
+        );
+
+        var request = trustOnboardingSubmissionRequestDtoWithOnlyPartnerId(partnerId);
+        assertThatThrownBy(() ->
+            trustOnboardingServiceWithSuspended.createTrustOnboardingSubmission(request)
+        ).isInstanceOf(PartnerIsSuspendedException.class);
     }
 }

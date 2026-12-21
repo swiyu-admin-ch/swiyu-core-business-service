@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.25.11
+
+### Fixed
+
+- Store the `SUSPENDED` status of a `TiBusinessPartnerIdentityUpdatedEvent` instead of failing on it, so a partner
+  suspended by TMS becomes suspended in CBS.
+
+## 4.25.10
+
+### Fixed
+
+- Run the demo data PAMS sync inside a transaction so lazy business partner proxies resolve without a `LazyInitializationException`.
+
+## 4.25.9
+
+### Fixed
+
+- Resolve Sonar findings in the order payment settlement tests: one throwing call per assertion lambda and no
+  redundant `toString()` on a string.
+
+## 4.25.8
+
+### Added
+
+- Settle a payable order when its successful payment is reported and publish the order-settled event for background
+  provisioning. Route payments that cannot settle an order to manual review through the error handling service.
+
+### Changed
+
+- Use the payment ID as the idempotence ID for every payment-succeeded event.
+
+## 4.24.12
+
+### Fixed
+
+- Resolve Sonar finding in `TrustOnboardingServiceTest`: rename the local `mockRepository` variable to `submissionRepository` so it no longer hides the field.
+
+## 4.24.11
+ 
+### Added
+
+- Support for Suspended state of the Business Partner
+
 ## 4.24.10
 
 ### Fixed

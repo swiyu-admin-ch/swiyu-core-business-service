@@ -18,9 +18,12 @@ import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderRepository;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.OrderStatus;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.QOrder;
 import ch.admin.bj.swiyu.core.business.modules.order.domain.publisher.OrderEventPublisher;
+import ch.admin.bj.swiyu.core.business.modules.order.exceptions.OrderNotSettleableException;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.OrderPaymentInitiation;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.exceptions.PaymentDisabledException;
 import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
@@ -198,6 +201,53 @@ public class OrderService {
         );
     }
 
+    /** Settles the order of a confirmed payment and announces it in the same transaction. */
+    @Transactional
+    public void settleOrderPaid(UUID paymentId) {
+        // 1. The payment must exist and have succeeded.
+        var payment = getPaymentForSettlement(paymentId);
+        if (payment.status() != PaymentStatusDto.SUCCEEDED) {
+            throw new OrderNotSettleableException("Payment '%s' has not succeeded.".formatted(paymentId));
+        }
+
+        // 2. Its order must exist, belong to the same partner and product, and still wait for payment.
+        var order = orderRepository
+            .findById(payment.orderId())
+            .orElseThrow(() ->
+                new OrderNotSettleableException(
+                    "Payment '%s' references unknown order '%s'.".formatted(paymentId, payment.orderId())
+                )
+            );
+        if (!order.getBusinessPartnerId().equals(payment.businessPartnerId())) {
+            throw new OrderNotSettleableException(
+                "Payment '%s' does not match the business partner of order '%s'.".formatted(paymentId, order.getId())
+            );
+        }
+        if (OrderMapper.toProductType(payment.product()) != order.getProductType()) {
+            throw new OrderNotSettleableException(
+                "Payment '%s' does not match the product of order '%s'.".formatted(paymentId, order.getId())
+            );
+        }
+        if (order.getStatus() != OrderStatus.PAYMENT_REQUIRED) {
+            throw new OrderNotSettleableException(
+                "Payment '%s' cannot settle order '%s' in status %s.".formatted(
+                    paymentId,
+                    order.getId(),
+                    order.getStatus()
+                )
+            );
+        }
+        if (order.getTrustOnboardingSubmissionId() != null) {
+            validateTrustOrderCanBeSettled(paymentId, order);
+        }
+
+        // 3. Settle and announce; flushed first, so a concurrent settlement fails on the version check.
+        order.settlePaid();
+        orderRepository.saveAndFlush(order);
+        orderEventPublisher.publishOrderSettledEvent(order.getId());
+        log.info("Payment '{}' settled order '{}'", paymentId, order.getId());
+    }
+
     @Transactional
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);
@@ -209,6 +259,27 @@ public class OrderService {
             .findById(orderId)
             .filter(order -> order.getBusinessPartnerId().equals(businessPartnerId))
             .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
+    }
+
+    private PaymentDto getPaymentForSettlement(UUID paymentId) {
+        try {
+            return paymentService.getPayment(paymentId);
+        } catch (ResourceNotFoundException e) {
+            throw new OrderNotSettleableException("Payment '%s' does not exist.".formatted(paymentId), e);
+        }
+    }
+
+    private void validateTrustOrderCanBeSettled(UUID paymentId, Order order) {
+        // The timeout job sets this status, as for the product offer and the payment initiation.
+        // A missing submission is a technical error and propagates as such.
+        if (trustOnboardingService.getTrustOnboardingSubmission(order.getTrustOnboardingSubmissionId()).timedOut()) {
+            throw new OrderNotSettleableException(
+                "Payment '%s' cannot settle order '%s' for a timed-out trust submission.".formatted(
+                    paymentId,
+                    order.getId()
+                )
+            );
+        }
     }
 
     /** Settles a free order and announces it, in the same transaction, so its provisioning can start. */

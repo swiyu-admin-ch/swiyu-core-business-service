@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de" xmlns:th="http://www.thymeleaf.org">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Zahlungsbeleg / Reçu de paiement / Ricevuta di pagamento / Payment receipt</title>
+        <style th:replace="~{fragments/styles :: email-styles}"></style>
+    </head>
+    <body>
+        <section lang="de">
+            <p>Guten Tag</p>
+            <p>Ihre Zahlung für die swiyu Vertrauensinfrastruktur war erfolgreich. Den Zahlungsbeleg finden Sie im Anhang.</p>
+            <p>Bei Fragen erreichen Sie uns unter <a th:href="'mailto:' + ${contactEmail}" th:text="${contactEmail}">Kontakt</a>.</p>
+            <p><a th:href="${servicePortalPartnerUrl}" th:text="${servicePortalPartnerUrl}">Zum Geschäftspartner</a></p>
+            <div th:replace="~{fragments/signature :: signature-de}"></div>
+        </section>
+        <hr />
+        <section lang="fr">
+            <p>Bonjour</p>
+            <p>Votre paiement pour l’infrastructure de confiance swiyu a été effectué. Vous trouverez le reçu en pièce jointe.</p>
+            <p>Pour toute question, contactez-nous à l’adresse <a th:href="'mailto:' + ${contactEmail}" th:text="${contactEmail}">contact</a>.</p>
+            <p><a th:href="${servicePortalPartnerUrl}" th:text="${servicePortalPartnerUrl}">Accéder au partenaire commercial</a></p>
+            <div th:replace="~{fragments/signature :: signature-fr}"></div>
+        </section>
+        <hr />
+        <section lang="it">
+            <p>Buongiorno</p>
+            <p>Il pagamento per l’infrastruttura di fiducia swiyu è andato a buon fine. La ricevuta è allegata.</p>
+            <p>Per eventuali domande scriveteci all’indirizzo <a th:href="'mailto:' + ${contactEmail}" th:text="${contactEmail}">contatto</a>.</p>
+            <p><a th:href="${servicePortalPartnerUrl}" th:text="${servicePortalPartnerUrl}">Accedere al partner commerciale</a></p>
+            <div th:replace="~{fragments/signature :: signature-it}"></div>
+        </section>
+        <hr />
+        <section lang="en">
+            <p>Hello</p>
+            <p>Your payment for the swiyu trust infrastructure was successful. The payment receipt is attached.</p>
+            <p>If you have questions, contact us at <a th:href="'mailto:' + ${contactEmail}" th:text="${contactEmail}">contact</a>.</p>
+            <p><a th:href="${servicePortalPartnerUrl}" th:text="${servicePortalPartnerUrl}">Go to your business partner</a></p>
+            <div th:replace="~{fragments/signature :: signature-en}"></div>
+        </section>
+    </body>
+</html>

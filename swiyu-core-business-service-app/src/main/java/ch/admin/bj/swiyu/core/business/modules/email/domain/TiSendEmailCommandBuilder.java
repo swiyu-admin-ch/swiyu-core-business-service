@@ -2,6 +2,7 @@ package ch.admin.bj.swiyu.core.business.modules.email.domain;
 
 import ch.admin.bit.jeap.command.avro.AvroCommandBuilder;
 import ch.admin.bit.jeap.messaging.avro.AvroMessageBuilderException;
+import ch.admin.bj.swiyu.messagetype.ti.EmailContext;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommandPayload;
 import java.time.Instant;
@@ -21,6 +22,7 @@ public class TiSendEmailCommandBuilder extends AvroCommandBuilder<TiSendEmailCom
     private String subject;
     private Instant sentAt;
     private String plainTextMessage;
+    private EmailContext context;
     private boolean isIdempotenceIdOverwritten;
 
     private TiSendEmailCommandBuilder() {
@@ -71,6 +73,11 @@ public class TiSendEmailCommandBuilder extends AvroCommandBuilder<TiSendEmailCom
         return this;
     }
 
+    public TiSendEmailCommandBuilder context(EmailContext context) {
+        this.context = context;
+        return this;
+    }
+
     @Override
     public TiSendEmailCommandBuilder idempotenceId(String idempotenceId) {
         isIdempotenceIdOverwritten = true;
@@ -115,6 +122,7 @@ public class TiSendEmailCommandBuilder extends AvroCommandBuilder<TiSendEmailCom
                 .setSubject(subject)
                 .setSentAt(sentAt)
                 .setPlainTextMessage(plainTextMessage)
+                .setContext(context)
                 .build()
         );
         return super.build();

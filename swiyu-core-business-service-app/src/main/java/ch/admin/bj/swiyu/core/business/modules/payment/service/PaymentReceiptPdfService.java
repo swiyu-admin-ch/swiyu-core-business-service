@@ -7,11 +7,13 @@ import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundExcepti
 import ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerDto;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentReceiptPdfDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptData;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptPdfGenerator;
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.util.*;
@@ -60,19 +62,26 @@ public class PaymentReceiptPdfService {
      * @throws IllegalStateException     if payment status is not SUCCEEDED
      */
     @Transactional(readOnly = true)
-    public void writeReceipt(
+    public void generateReceipt(
         UUID paymentId,
         UUID businessPartnerId,
         Language requestedLanguage,
         OutputStream outputStream
     ) {
-        log.debug("Generating receipt for payment {} for business partner {}", paymentId, businessPartnerId);
+        renderReceipt(loadSucceededPayment(paymentId, businessPartnerId), requestedLanguage, outputStream);
+    }
 
-        Language language = SUPPORTED_RECEIPT_LANGUAGES.contains(requestedLanguage) ? requestedLanguage : Language.EN;
-        Locale locale = language.getSwissLocale();
+    /** Same as {@link #generateReceipt(UUID, UUID, Language, OutputStream)}, but returns the PDF with its file name. */
+    @Transactional(readOnly = true)
+    public PaymentReceiptPdfDto generateReceipt(UUID paymentId, UUID businessPartnerId, Language requestedLanguage) {
+        var payment = loadSucceededPayment(paymentId, businessPartnerId);
+        var output = new ByteArrayOutputStream();
+        renderReceipt(payment, requestedLanguage, output);
+        return new PaymentReceiptPdfDto("receipt-" + payment.getReferenceId() + ".pdf", output.toByteArray());
+    }
 
-        // Load payment by BOTH paymentId AND businessPartnerId for security
-        Payment payment = paymentRepository
+    private Payment loadSucceededPayment(UUID paymentId, UUID businessPartnerId) {
+        var payment = paymentRepository
             .findByIdAndBusinessPartnerId(paymentId, businessPartnerId)
             .orElseThrow(() -> paymentNotFound(paymentId));
 
@@ -83,8 +92,18 @@ public class PaymentReceiptPdfService {
             );
         }
 
-        // Load business partner for address and name
-        var businessPartner = businessPartnerService.getBusinessPartner(businessPartnerId);
+        return payment;
+    }
+
+    private void renderReceipt(Payment payment, Language requestedLanguage, OutputStream outputStream) {
+        log.debug(
+            "Generating receipt for payment {} for business partner {}",
+            payment.getId(),
+            payment.getBusinessPartnerId()
+        );
+        var language = SUPPORTED_RECEIPT_LANGUAGES.contains(requestedLanguage) ? requestedLanguage : Language.EN;
+        var locale = language.getSwissLocale();
+        var businessPartner = businessPartnerService.getBusinessPartner(payment.getBusinessPartnerId());
 
         // Build receipt data
         PaymentReceiptData data = buildReceiptData(payment, businessPartner, locale, language);

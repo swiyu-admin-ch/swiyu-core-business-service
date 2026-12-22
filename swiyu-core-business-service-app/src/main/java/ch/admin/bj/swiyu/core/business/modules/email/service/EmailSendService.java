@@ -1,15 +1,18 @@
 package ch.admin.bj.swiyu.core.business.modules.email.service;
 
 import ch.admin.bj.swiyu.core.business.modules.email.domain.Email;
+import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailAttachment;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.HtmlToPlainTextConverter;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -53,37 +56,49 @@ public class EmailSendService {
     private final HtmlToPlainTextConverter htmlToPlainText;
 
     public void send(Email email) {
+        send(email, List.of());
+    }
+
+    public void send(Email email, List<EmailAttachment> attachments) {
         log.info("Sending email {} to {} recipient(s)", email.emailType(), email.to().size());
-        mailSender.send(toMimeMessage(email));
+        mailSender.send(toMimeMessage(email, attachments));
     }
 
     /**
      * {@link MimeMessage} rather than {@code SimpleMailMessage}: only this way can the encoding be set
      * explicitly, and only this way can a message carry more than one part.
      */
-    private MimeMessage toMimeMessage(Email email) {
+    private MimeMessage toMimeMessage(Email email, List<EmailAttachment> attachments) {
         var message = mailSender.createMimeMessage();
         var body = email.body();
         try {
-            var multipart = isHtml(body);
-            var helper = multipart
-                ? new MimeMessageHelper(
-                      message,
-                      MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
-                      StandardCharsets.UTF_8.name()
-                  )
-                : new MimeMessageHelper(message, false, StandardCharsets.UTF_8.name());
+            var html = isHtml(body);
+            var helper =
+                html || !attachments.isEmpty()
+                    ? new MimeMessageHelper(
+                          message,
+                          MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
+                          StandardCharsets.UTF_8.name()
+                      )
+                    : new MimeMessageHelper(message, false, StandardCharsets.UTF_8.name());
             helper.setFrom(email.from());
             helper.setReplyTo(email.replyTo());
             helper.setTo(email.to().toArray(String[]::new));
             helper.setSubject(email.subject());
-            if (multipart) {
+            if (html) {
                 // Both parts first, inline images after - MimeMessageHelper needs the body of the
                 // related part to exist before anything can be related to it.
                 helper.setText(htmlToPlainText.convert(body), body);
                 addInlineImages(helper, email, body);
             } else {
                 helper.setText(body, false);
+            }
+            for (var attachment : attachments) {
+                helper.addAttachment(
+                    attachment.fileName(),
+                    new ByteArrayResource(attachment.content()),
+                    attachment.contentType()
+                );
             }
         } catch (MessagingException e) {
             throw new IllegalStateException("Failed to compose the MIME message for the email", e);

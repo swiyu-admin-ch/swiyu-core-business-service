@@ -7,12 +7,32 @@ import static org.mockito.Mockito.*;
 
 import ch.admin.bit.jeap.messaging.avro.AvroMessageIdentity;
 import ch.admin.bit.jeap.messaging.avro.AvroMessageType;
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
+import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
+import ch.admin.bj.swiyu.core.business.common.domain.Contact;
+import ch.admin.bj.swiyu.core.business.common.domain.Language;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayAmount;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayBrand;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayLiability;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayPaymentMeans;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayAssertResult.SaferpayTransaction;
+import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.SaferpayTransactionStatus;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.Email;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailType;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.SentNotificationRepository;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.SentNotificationType;
+import ch.admin.bj.swiyu.core.business.modules.order.api.PlaceOrderRequestDto;
+import ch.admin.bj.swiyu.core.business.modules.order.service.OrderService;
+import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentService;
+import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.OrderTestData;
+import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
+import ch.admin.bj.swiyu.core.business.test.PdfTestUtil;
+import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommandPayload;
@@ -95,6 +115,21 @@ class EmailCommandProcessorIT {
     @MockitoBean // mocked so we don't need to bootstrap kafka (reduce pipeline time)
     private AuditPublisher auditPublisher;
 
+    @Autowired
+    PaymentService paymentService;
+
+    @Autowired
+    OrderService orderService;
+
+    @Autowired
+    TestRepositories repos;
+
+    @MockitoBean
+    SaferpayClient saferpayClient;
+
+    @MockitoBean
+    TransactionalOutbox outbox;
+
     @BeforeEach
     void setUp() {
         sentNotificationRepository.deleteAll();
@@ -146,6 +181,109 @@ class EmailCommandProcessorIT {
 
         assertThat(GREEN_MAIL.waitForIncomingEmail(5000, 1)).isTrue();
         assertThat(GREEN_MAIL.getReceivedMessages()[0].getContentType()).startsWith("text/plain");
+    }
+
+    @Test
+    void confirmedPaymentSendsOneEmailWithFrenchPdf() throws Exception {
+        // GIVEN a partner with a French-speaking contact, its base registration order and a payment Saferpay confirms
+        var partner = repos.businessPartner.saveAndFlush(
+            BusinessEntityTestData.unprovisionedBusinessPartnerWithContact(
+                UUID.randomUUID(),
+                new Contact("Jean", "Exemple", "receipt@example.com", "+41 79 123 45 67", Language.FR)
+            )
+        );
+        var order = repos.order.saveAndFlush(OrderTestData.baseRegistrationOrder(partner.getId()));
+        var payment = PaymentTestData.pendingPayment(partner.getId(), order.getId(), "P-73970001");
+        payment.applySaferpayInitialization(
+            "test-token",
+            Instant.now().plusSeconds(600),
+            "https://saferpay.example/pay"
+        );
+        repos.payment.saveAndFlush(payment);
+        when(saferpayClient.assertPayment(any())).thenReturn(
+            new SaferpayAssertResult(
+                new SaferpayTransaction(
+                    "txn-7397",
+                    SaferpayTransactionStatus.CAPTURED,
+                    "PAYMENT",
+                    new SaferpayAmount(15_000L, "CHF"),
+                    "CHF",
+                    Instant.now(),
+                    payment.getReferenceId(),
+                    "Acquirer",
+                    new SaferpayPaymentMeans(new SaferpayBrand("VISA"), "Jean Exemple")
+                ),
+                new SaferpayLiability(true)
+            )
+        );
+
+        // WHEN the payment is finalized twice
+        paymentService.finalizePayment(payment.getId());
+        paymentService.finalizePayment(payment.getId());
+
+        // THEN one receipt command in French is published
+
+        var commandCaptor = ArgumentCaptor.forClass(TiSendEmailCommand.class);
+        verify(outbox, times(1)).sendMessage(commandCaptor.capture(), any(), any());
+        var command = commandCaptor.getValue();
+        assertThat(command.getPayload().getContext().getLocale()).isEqualTo("fr");
+        assertThat(command.getPayload().getContext().getPaymentId()).isEqualTo(payment.getId());
+        assertThat(command.getPayload().getPlainTextMessage()).contains("Guten Tag", "Bonjour", "Buongiorno", "Hello");
+
+        // WHEN the command is processed twice
+        processor.process(command);
+        processor.process(command);
+
+        // THEN one email with the French PDF is sent and recorded. The 5 s are only an upper bound: the call returns
+        // as soon as the email has arrived.
+        assertThat(GREEN_MAIL.waitForIncomingEmail(5000, 1)).isTrue();
+        var messages = GREEN_MAIL.getReceivedMessages();
+        assertThat(messages).hasSize(1);
+        assertThat(messages[0].getAllRecipients()[0]).hasToString("receipt@example.com");
+        var fileName = "receipt-" + payment.getReferenceId() + ".pdf";
+        var pdf = findAttachment(messages[0], fileName);
+        assertThat(pdf).isNotNull();
+        assertThat(pdf.isMimeType("application/pdf")).isTrue();
+        assertThat(PdfTestUtil.extractText(pdf.getInputStream().readAllBytes())).contains(
+            "Reçu de paiement",
+            payment.getReferenceId()
+        );
+        assertThat(sentNotificationRepository.findAll())
+            .singleElement()
+            .satisfies(notification -> {
+                assertThat(notification.getEmail().get("emailType").asString()).isEqualTo("PAYMENT_RECEIPT");
+                assertThat(notification.getEmail().has("content")).isFalse();
+                assertThat(notification.getEmail().has("context")).isFalse();
+            });
+    }
+
+    @Test
+    void freeOrderDoesNotPublishAReceiptCommand() {
+        // GIVEN a governmental partner, whose orders are free
+        var partner = repos.businessPartner.saveAndFlush(
+            BusinessEntityTestData.businessPartnerOfTypeGov(UUID.randomUUID())
+        );
+
+        // WHEN
+        orderService.placeOrder(partner.getId(), new PlaceOrderRequestDto(ProductTypeDto.ADDITIONAL_DID, null, null));
+
+        // THEN
+        verify(outbox, never()).sendMessage(any(TiSendEmailCommand.class), any(), any());
+    }
+
+    private static Part findAttachment(Part part, String fileName) throws MessagingException, IOException {
+        if (fileName.equals(part.getFileName())) {
+            return part;
+        }
+        if (part.isMimeType("multipart/*") && part.getContent() instanceof MimeMultipart multipart) {
+            for (var i = 0; i < multipart.getCount(); i++) {
+                var match = findAttachment(multipart.getBodyPart(i), fileName);
+                if (match != null) {
+                    return match;
+                }
+            }
+        }
+        return null;
     }
 
     private static List<String> contentTypesOf(Part part) throws MessagingException, IOException {
@@ -203,7 +341,8 @@ class EmailCommandProcessorIT {
             "registries@swiyu.admin.ch",
             "[TEST] Antrag eingereicht/ Application submitted/ Demande déposée/ Richiesta presentata",
             Instant.now(),
-            body
+            body,
+            null
         );
 
         var command = mock(TiSendEmailCommand.class);

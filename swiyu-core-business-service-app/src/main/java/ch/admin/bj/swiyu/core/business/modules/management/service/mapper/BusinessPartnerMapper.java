@@ -119,7 +119,7 @@ public class BusinessPartnerMapper {
     // Private helpers
     // ---------------------------------------------------------------------------
 
-    private static ContactDto toContactDto(Contact source) {
+    public static ContactDto toContactDto(Contact source) {
         if (source == null) {
             return null;
         }

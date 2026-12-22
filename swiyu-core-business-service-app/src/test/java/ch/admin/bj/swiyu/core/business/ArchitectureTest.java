@@ -344,6 +344,11 @@ public class ArchitectureTest {
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.email.service.."),
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.trust.service..")
             )
+            // Email consumption generates the payment receipt through the payment service and gets it as a DTO.
+            .ignoreDependency(
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.email.service.."),
+                resideInAPackage("ch.admin.bj.swiyu.core.business.modules.payment.[api|service]..")
+            )
             // status -> identifier
             .ignoreDependency(
                 resideInAPackage("ch.admin.bj.swiyu.core.business.modules.status.service.."),

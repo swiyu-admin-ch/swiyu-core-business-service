@@ -5,10 +5,18 @@ import static ch.admin.bj.swiyu.core.business.common.audit.AuditMapper.toAuditJs
 import ch.admin.bit.jeap.messaging.idempotence.messagehandler.IdempotentMessageHandler;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
+import ch.admin.bj.swiyu.core.business.common.service.mapper.LanguageMapper;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.Email;
+import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailAttachment;
+import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailType;
+import ch.admin.bj.swiyu.core.business.modules.email.exceptions.MalformedEmailCommandException;
+import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentReceiptPdfService;
+import ch.admin.bj.swiyu.messagetype.ti.EmailContext;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,8 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  * the deliberate trade - a duplicate notification is an annoyance, a rejection that never arrives is
  * a business problem.
  *
- * <p>No audit record is written for a sent email yet. The audit format is not specified by
- * architecture; a dedicated story will define it.
+ * <p>Receipt attachments are generated at consumption time and kept out of the notification metadata.
  */
 @Slf4j
 @Service
@@ -38,6 +45,7 @@ public class EmailCommandProcessor {
     private final EmailSendService emailSendService;
     private final FunctionalityProperties functionalityProperties;
     private final AuditPublisher auditPublisher;
+    private final PaymentReceiptPdfService paymentReceiptPdfService;
 
     @Transactional
     @IdempotentMessageHandler
@@ -47,8 +55,30 @@ public class EmailCommandProcessor {
             return;
         }
         var email = Email.from(command.getPayload());
-        emailSendService.send(email);
-        sentNotificationService.createEmailSentNotification(command.getIdentity().getIdempotenceId(), email);
-        auditPublisher.emailSent(email.partnerId(), command.getIdentity().getIdempotenceId(), toAuditJson(email));
+        var idempotenceId = command.getIdentity().getIdempotenceId();
+        if (EmailType.PAYMENT_RECEIPT.name().equals(email.emailType())) {
+            var attachment = generateReceiptAttachment(idempotenceId, email, command.getPayload().getContext());
+            emailSendService.send(email, List.of(attachment));
+        } else {
+            emailSendService.send(email);
+        }
+        sentNotificationService.createEmailSentNotification(idempotenceId, email);
+        auditPublisher.emailSent(email.partnerId(), idempotenceId, toAuditJson(email));
+    }
+
+    private EmailAttachment generateReceiptAttachment(String idempotenceId, Email email, EmailContext context) {
+        if (context == null || context.getPaymentId() == null) {
+            throw new MalformedEmailCommandException(
+                "Payment receipt email '%s' has no payment ID in its context.".formatted(idempotenceId)
+            );
+        }
+        if (email.partnerId() == null) {
+            throw new MalformedEmailCommandException(
+                "Payment receipt email '%s' has no partner ID.".formatted(idempotenceId)
+            );
+        }
+        var language = LanguageMapper.fromLanguageTag(context.getLocale());
+        var pdf = paymentReceiptPdfService.generateReceipt(context.getPaymentId(), email.partnerId(), language);
+        return new EmailAttachment(pdf.fileName(), MediaType.APPLICATION_PDF_VALUE, pdf.content());
     }
 }

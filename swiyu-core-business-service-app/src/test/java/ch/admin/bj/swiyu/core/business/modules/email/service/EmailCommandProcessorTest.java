@@ -14,6 +14,12 @@ import static org.mockito.Mockito.when;
 import ch.admin.bit.jeap.messaging.avro.AvroMessageIdentity;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
+import ch.admin.bj.swiyu.core.business.common.domain.Language;
+import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailAttachment;
+import ch.admin.bj.swiyu.core.business.modules.email.exceptions.MalformedEmailCommandException;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentReceiptPdfDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.service.PaymentReceiptPdfService;
+import ch.admin.bj.swiyu.messagetype.ti.EmailContext;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommandPayload;
 import java.time.Instant;
@@ -21,6 +27,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 
 /**
  * Covers the order of the two steps and the failure path.
@@ -38,6 +45,7 @@ class EmailCommandProcessorTest {
     private AuditPublisher auditPublisher;
     private SentNotificationService sentNotificationService;
     private EmailSendService emailSendService;
+    private PaymentReceiptPdfService paymentReceiptPdfService;
     private EmailCommandProcessor processor;
 
     @BeforeEach
@@ -45,6 +53,7 @@ class EmailCommandProcessorTest {
         auditPublisher = mock(AuditPublisher.class);
         sentNotificationService = mock(SentNotificationService.class);
         emailSendService = mock(EmailSendService.class);
+        paymentReceiptPdfService = mock(PaymentReceiptPdfService.class);
         processor = processorWithEmailFunctionality(true);
     }
 
@@ -53,7 +62,8 @@ class EmailCommandProcessorTest {
             sentNotificationService,
             emailSendService,
             new FunctionalityProperties(emailEnabled, false),
-            auditPublisher
+            auditPublisher,
+            paymentReceiptPdfService
         );
     }
 
@@ -106,19 +116,59 @@ class EmailCommandProcessorTest {
         verifyNoInteractions(emailSendService, sentNotificationService);
     }
 
+    @Test
+    void rejectsAReceiptWithoutPaymentContext() {
+        // GIVEN
+        var command = command("PAYMENT_RECEIPT", null);
+
+        // WHEN / THEN
+        assertThatThrownBy(() -> processor.process(command))
+            .isInstanceOf(MalformedEmailCommandException.class)
+            .hasMessageContaining(IDEMPOTENCE_ID)
+            .hasMessageContaining("no payment ID");
+
+        verify(emailSendService, never()).send(any(), any());
+        verify(sentNotificationService, never()).createEmailSentNotification(any(), any());
+    }
+
+    @Test
+    void attachesTheReceiptInTheLanguageOfTheCommand() {
+        // GIVEN
+        var paymentId = UUID.randomUUID();
+        var pdf = new byte[] { 1, 2, 3 };
+        when(paymentReceiptPdfService.generateReceipt(paymentId, PARTNER_ID, Language.FR)).thenReturn(
+            new PaymentReceiptPdfDto("receipt-P-1.pdf", pdf)
+        );
+
+        // WHEN
+        processor.process(command("PAYMENT_RECEIPT", new EmailContext(paymentId, "fr")));
+
+        // THEN
+        verify(emailSendService).send(
+            any(),
+            eq(List.of(new EmailAttachment("receipt-P-1.pdf", MediaType.APPLICATION_PDF_VALUE, pdf)))
+        );
+        verify(sentNotificationService).createEmailSentNotification(eq(IDEMPOTENCE_ID), any());
+    }
+
     private static TiSendEmailCommand command() {
+        return command("SUBMISSION_ACCEPTED", null);
+    }
+
+    private static TiSendEmailCommand command(String emailType, EmailContext context) {
         var identity = mock(AvroMessageIdentity.class);
         when(identity.getIdempotenceId()).thenReturn(IDEMPOTENCE_ID);
 
         var payload = new TiSendEmailCommandPayload(
             PARTNER_ID,
-            "SUBMISSION_ACCEPTED",
+            emailType,
             List.of(RECIPIENT),
             "registries@swiyu.admin.ch",
             "registries@swiyu.admin.ch",
             "Antrag eingereicht",
             Instant.now(),
-            "Guten Tag"
+            "Guten Tag",
+            context
         );
 
         var command = mock(TiSendEmailCommand.class);

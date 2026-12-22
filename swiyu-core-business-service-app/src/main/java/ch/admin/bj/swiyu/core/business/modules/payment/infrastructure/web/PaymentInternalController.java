@@ -184,7 +184,7 @@ class PaymentInternalController {
             HttpHeaders.CONTENT_DISPOSITION,
             ContentDisposition.attachment().filename(filename).build().toString()
         );
-        paymentReceiptPdfService.writeReceipt(
+        paymentReceiptPdfService.generateReceipt(
             paymentId,
             businessPartnerId,
             LanguageMapper.fromLanguageTag(locale),

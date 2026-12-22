@@ -262,8 +262,8 @@ jeap:
       - /webjars/swagger-ui/**
   monitor:
     prometheus:
-      user: "${PROMETHEUS_USER}"
-      password: "{noop}${PROMETHEUS_PASSWORD}"
+      user: "${MONITORING_BASIC_AUTH_USERNAME}"
+      password: "{noop}${MONITORING_BASIC_AUTH_PASSWORD}"
   rest:
     tracing:
       uri-filter-pattern: .*/actuator/.*

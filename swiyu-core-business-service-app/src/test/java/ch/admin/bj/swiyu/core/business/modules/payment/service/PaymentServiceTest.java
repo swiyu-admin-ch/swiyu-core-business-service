@@ -18,6 +18,7 @@ import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbo
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClientProperties;
@@ -113,7 +114,8 @@ class PaymentServiceTest {
             transactionTemplate,
             transactionTemplateRequiresNew,
             entityManager,
-            auditPublisher
+            auditPublisher,
+            mock(EmailCommandPublisher.class)
         );
 
         when(paymentRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));

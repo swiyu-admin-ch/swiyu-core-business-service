@@ -156,7 +156,7 @@ class PaymentInternalControllerTest {
             return null;
         })
             .when(paymentReceiptPdfService)
-            .writeReceipt(eq(paymentId), eq(businessPartnerId), eq(Language.DE), any(OutputStream.class));
+            .generateReceipt(eq(paymentId), eq(businessPartnerId), eq(Language.DE), any(OutputStream.class));
 
         var response = new MockHttpServletResponse();
         enabledController.getPaymentReceipt(businessPartnerId, paymentId, "de", response);
@@ -195,7 +195,7 @@ class PaymentInternalControllerTest {
             new MockHttpServletResponse()
         );
 
-        verify(paymentReceiptPdfService).writeReceipt(
+        verify(paymentReceiptPdfService).generateReceipt(
             eq(paymentId),
             eq(businessPartnerId),
             eq(expectedLanguage),

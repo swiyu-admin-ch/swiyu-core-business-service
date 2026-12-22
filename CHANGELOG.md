@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.26.10
+
+### Fixed
+
+- Compare email attachments by their content instead of by array reference, and handle a business partner without a
+  contact explicitly when sending the payment receipt.
+
+## 4.26.9
+
+### Added
+
+- Send a confirmation with a PDF receipt in the contact person's correspondence language after successful payment.
+  The email worker generates the attachment when it processes the outbox command. The attachment uses the same
+  language fallback as the receipt download, and an email command that cannot be sent is reported as permanent.
+
 ## 4.25.11
 
 ### Fixed
@@ -47,6 +62,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Support for Suspended state of the Business Partner
+
+## 4.24.13
+
+### Fixed
+
+- Fix Prometheus endpoint authentication property names to match Vault secret keys (MONITORING_BASIC_AUTH_USERNAME/PASSWORD instead of PROMETHEUS_USER/PASSWORD) [EID-5692]
 
 ## 4.24.10
 
@@ -282,7 +303,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Order module: resolved SonarQube findings (open TODO markers, lambda replaced by method reference)
+- Order module: resolved SonarQube findings (lambda replaced by method reference)
 
 ## 4.21.0
 

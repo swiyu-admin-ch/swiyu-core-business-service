@@ -8,6 +8,7 @@ import ch.admin.bj.swiyu.core.business.common.api.ContactDto;
 import ch.admin.bj.swiyu.core.business.common.api.LanguageDto;
 import ch.admin.bj.swiyu.core.business.common.domain.Address;
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
+import ch.admin.bj.swiyu.core.business.common.domain.Contact;
 import ch.admin.bj.swiyu.core.business.modules.management.api.CreatePartnerDto;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessEntity;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentity;
@@ -62,6 +63,18 @@ public class BusinessEntityTestData {
             address(),
             null,
             "+41 78 1234567"
+        );
+    }
+
+    /** A business partner that is not yet provisioned, as for a base registration, with the given contact person. */
+    public static BusinessEntity unprovisionedBusinessPartnerWithContact(UUID partnerId, Contact contact) {
+        return BusinessEntity.createV3(
+            partnerId,
+            entityNameLocalizedMap(),
+            contact,
+            BusinessPartnerType.BUSINESS,
+            address(),
+            "CHE-123.456.789"
         );
     }
 

@@ -82,7 +82,7 @@ class PaymentReceiptPdfServiceTest {
 
         // When
         var output = new ByteArrayOutputStream();
-        service.writeReceipt(paymentId, businessPartnerId, language, output);
+        service.generateReceipt(paymentId, businessPartnerId, language, output);
 
         // Then
         assertThat(output.toByteArray()).isEqualTo(expectedPdf);
@@ -102,7 +102,9 @@ class PaymentReceiptPdfServiceTest {
 
         // When / Then
         var byteArrayOutputStream = new ByteArrayOutputStream();
-        assertThatThrownBy(() -> service.writeReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream))
+        assertThatThrownBy(() ->
+            service.generateReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream)
+        )
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("SUCCEEDED");
     }
@@ -121,7 +123,9 @@ class PaymentReceiptPdfServiceTest {
 
         // When / Then
         var byteArrayOutputStream = new ByteArrayOutputStream();
-        assertThatThrownBy(() -> service.writeReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream))
+        assertThatThrownBy(() ->
+            service.generateReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream)
+        )
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("SUCCEEDED");
     }
@@ -137,7 +141,7 @@ class PaymentReceiptPdfServiceTest {
         // When / Then
         var byteArrayOutputStream = new ByteArrayOutputStream();
         assertThatThrownBy(() ->
-            service.writeReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream)
+            service.generateReceipt(paymentId, businessPartnerId, Language.EN, byteArrayOutputStream)
         ).isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -157,7 +161,7 @@ class PaymentReceiptPdfServiceTest {
         // When / Then
         var byteArrayOutputStream = new ByteArrayOutputStream();
         assertThatThrownBy(() ->
-            service.writeReceipt(paymentId, otherBusinessPartnerId, Language.EN, byteArrayOutputStream)
+            service.generateReceipt(paymentId, otherBusinessPartnerId, Language.EN, byteArrayOutputStream)
         ).isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -195,14 +199,14 @@ class PaymentReceiptPdfServiceTest {
 
         // When
         var output = new ByteArrayOutputStream();
-        service.writeReceipt(paymentId, businessPartnerId, language, output);
+        service.generateReceipt(paymentId, businessPartnerId, language, output);
 
         // Then
         assertThat(output.toByteArray()).isEqualTo(expectedPdf);
     }
 
     @Test
-    void writeReceipt_unsupportedLanguage_fallsBackToEnglish() {
+    void generateReceipt_unsupportedLanguage_fallsBackToEnglish() {
         // Given
         var paymentId = UUID.randomUUID();
         var businessPartnerId = UUID.randomUUID();
@@ -226,7 +230,7 @@ class PaymentReceiptPdfServiceTest {
             .generatePdf(any(PaymentReceiptData.class), eq(englishLocale), any(OutputStream.class));
 
         // When
-        service.writeReceipt(paymentId, businessPartnerId, Language.RM, new ByteArrayOutputStream());
+        service.generateReceipt(paymentId, businessPartnerId, Language.RM, new ByteArrayOutputStream());
 
         // Then
         var captor = ArgumentCaptor.forClass(PaymentReceiptData.class);

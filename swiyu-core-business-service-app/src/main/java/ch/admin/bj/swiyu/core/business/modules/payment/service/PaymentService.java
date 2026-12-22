@@ -6,6 +6,7 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.audit.PaymentAuditDto;
 import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
+import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ExternalSystemException;
@@ -105,6 +106,7 @@ public class PaymentService {
 
     private final EntityManager entityManager;
     private final AuditPublisher auditPublisher;
+    private final EmailCommandPublisher emailCommandPublisher;
 
     @Autowired
     public PaymentService(
@@ -119,7 +121,8 @@ public class PaymentService {
             "transactionTemplateRequiresNew"
         ) TransactionTemplate transactionTemplateRequiresNew,
         EntityManager entityManager,
-        AuditPublisher auditPublisher
+        AuditPublisher auditPublisher,
+        EmailCommandPublisher emailCommandPublisher
     ) {
         this.paymentRepository = paymentRepository;
         this.paymentReturnUrlValidator = paymentReturnUrlValidator;
@@ -131,6 +134,7 @@ public class PaymentService {
         this.transactionTemplateRequiresNew = transactionTemplateRequiresNew;
         this.entityManager = entityManager;
         this.auditPublisher = auditPublisher;
+        this.emailCommandPublisher = emailCommandPublisher;
     }
 
     /**
@@ -657,6 +661,7 @@ public class PaymentService {
             messageKey(TiPaymentSucceededEvent.TypeRef.DEFAULT_TOPIC, payment.getId()),
             TiPaymentSucceededEvent.TypeRef.DEFAULT_TOPIC
         );
+        emailCommandPublisher.paymentReceipt(payment.getBusinessPartnerId(), payment.getId());
         auditPublisher.paymentSucceeded(
             new PaymentAuditDto(
                 payment.getId(),

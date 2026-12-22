@@ -11,6 +11,7 @@ import lombok.Getter;
 @Getter
 public enum EmailType {
     SUBMISSION_ACCEPTED("submission-accepted"),
+    PAYMENT_RECEIPT("payment-receipt"),
     TRUST_REGISTRATION_SUCCEEDED("trust-registration-succeeded"),
     TRUST_REGISTRATION_REJECTED("trust-registration-rejected"),
     TRUST_REGISTRATION_INFORMATION_REQUESTED("trust-registration-information-requested"),

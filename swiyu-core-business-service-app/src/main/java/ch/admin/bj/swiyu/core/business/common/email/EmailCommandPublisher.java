@@ -5,12 +5,10 @@ import java.util.UUID;
 
 /**
  * Publishes a {@code TiSendEmailCommand} carrying the fully composed email - subject and plain text
- * body in all four languages - for every partner notification triggered by a trust event.
+ * body in all four languages - for partner notifications.
  *
- * <p>One method per email type. Per the feature spec, all event triggered emails need the partner id
- * only; the reviewed texts contain no reject reason or partner note. All methods must be called from
- * within an existing transaction: the command goes through the transactional outbox and must be
- * committed together with the state change that triggered it.
+ * <p>Event-driven notifications must be published from the triggering transaction via the transactional
+ * outbox. A receipt notification also carries the payment ID needed to generate its attachment.
  *
  * <p>The recipient is the designated contact person of the business partner in the service portal.
  * Callers do not resolve it - the implementation looks it up from the partner id. A partner without
@@ -22,6 +20,8 @@ import java.util.UUID;
  */
 public interface EmailCommandPublisher {
     void submissionAccepted(UUID partnerId);
+
+    void paymentReceipt(UUID partnerId, UUID paymentId);
 
     void trustRegistrationSucceeded(UUID partnerId);
 

@@ -6,11 +6,13 @@ import ch.admin.bit.jeap.messaging.annotations.JeapMessageProducerContract;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
+import ch.admin.bj.swiyu.core.business.common.service.mapper.LanguageMapper;
 import ch.admin.bj.swiyu.core.business.modules.email.config.MailProperties;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailContentRenderer;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailType;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.TiSendEmailCommandBuilder;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
+import ch.admin.bj.swiyu.messagetype.ti.EmailContext;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import ch.admin.bj.swiyu.messagetype.ti.common.BeanReferenceMessageKey;
 import java.time.Instant;
@@ -68,6 +70,32 @@ public class DefaultEmailCommandPublisher implements EmailCommandPublisher {
     @Transactional(propagation = Propagation.MANDATORY)
     public void submissionAccepted(UUID partnerId) {
         publish(SUBMISSION_ACCEPTED, partnerId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paymentReceipt(UUID partnerId, UUID paymentId) {
+        if (!canPublish(PAYMENT_RECEIPT, partnerId)) {
+            return;
+        }
+        // The receipt also needs the contact's correspondence language for its attachment.
+        var contact = businessPartnerService.getNotificationContact(partnerId);
+        if (contact == null) {
+            log.error("Business partner '{}' has no contact, cannot send email {}", partnerId, PAYMENT_RECEIPT);
+            return;
+        }
+        if (!hasRecipient(PAYMENT_RECEIPT, partnerId, contact.email())) {
+            return;
+        }
+        var context = new EmailContext(paymentId, LanguageMapper.toLanguageTag(contact.correspondingLanguage()));
+        send(
+            PAYMENT_RECEIPT,
+            partnerId,
+            "%s-%s".formatted(PAYMENT_RECEIPT, paymentId),
+            Map.of(),
+            contact.email(),
+            context
+        );
     }
 
     @Override
@@ -202,13 +230,13 @@ public class DefaultEmailCommandPublisher implements EmailCommandPublisher {
         EmailType emailType,
         UUID partnerId,
         String idempotenceId,
-        Map<String, Object> durationVariables
+        Map<String, Object> templateVariables
     ) {
         if (sentNotificationService.alreadySent(idempotenceId)) {
             log.debug("Email {} was already sent for partner '{}', skipping", emailType, partnerId);
             return;
         }
-        publish(emailType, partnerId, idempotenceId, durationVariables);
+        publish(emailType, partnerId, idempotenceId, templateVariables);
     }
 
     private void publish(EmailType emailType, UUID partnerId) {
@@ -219,23 +247,48 @@ public class DefaultEmailCommandPublisher implements EmailCommandPublisher {
         EmailType emailType,
         UUID partnerId,
         String idempotenceId,
-        Map<String, Object> durationVariables
+        Map<String, Object> templateVariables
     ) {
-        if (Boolean.FALSE.equals(functionalityProperties.emailEnabled())) {
-            log.debug("Functionality 'email' is disabled, not sending email {}", emailType);
-            return;
-        }
-        if (partnerId == null) {
-            log.error("Cannot send email {} without a partner id", emailType);
+        if (!canPublish(emailType, partnerId)) {
             return;
         }
         var recipientEmail = businessPartnerService.getContactEmail(partnerId);
-        if (recipientEmail == null || recipientEmail.isBlank()) {
-            log.error("Business partner '{}' has no contact email, cannot send email {}", partnerId, emailType);
+        if (!hasRecipient(emailType, partnerId, recipientEmail)) {
             return;
         }
+        send(emailType, partnerId, idempotenceId, templateVariables, recipientEmail, null);
+    }
 
-        Map<String, Object> variables = new HashMap<>(durationVariables);
+    private boolean canPublish(EmailType emailType, UUID partnerId) {
+        if (Boolean.FALSE.equals(functionalityProperties.emailEnabled())) {
+            log.debug("Functionality 'email' is disabled, not sending email {}", emailType);
+            return false;
+        }
+        if (partnerId == null) {
+            log.error("Cannot send email {} without a partner id", emailType);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean hasRecipient(EmailType emailType, UUID partnerId, String recipientEmail) {
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            log.error("Business partner '{}' has no contact email, cannot send email {}", partnerId, emailType);
+            return false;
+        }
+        return true;
+    }
+
+    /** Renders the email and puts the command into the outbox; {@code context} is only set for receipts. */
+    private void send(
+        EmailType emailType,
+        UUID partnerId,
+        String idempotenceId,
+        Map<String, Object> templateVariables,
+        String recipientEmail,
+        EmailContext context
+    ) {
+        Map<String, Object> variables = new HashMap<>(templateVariables);
         variables.put("contactEmail", mailProperties.getFrom());
         variables.put("servicePortalPartnerUrl", mailProperties.getServicePortal().partnerUrl(partnerId));
         var email = renderer.render(emailType, variables, mailProperties.getSubjectPrefix());
@@ -245,6 +298,7 @@ public class DefaultEmailCommandPublisher implements EmailCommandPublisher {
             builder.idempotenceId(idempotenceId);
         }
         var command = builder
+            .context(context)
             .partnerId(partnerId)
             .emailType(emailType.name())
             .to(List.of(recipientEmail))

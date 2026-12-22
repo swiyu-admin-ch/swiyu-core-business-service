@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
+import ch.admin.bj.swiyu.core.business.common.api.ContactDto;
+import ch.admin.bj.swiyu.core.business.common.api.LanguageDto;
 import ch.admin.bj.swiyu.core.business.common.config.FunctionalityProperties;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.modules.email.config.MailConfig;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
@@ -41,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 class DefaultEmailCommandPublisherTest {
 
     private static final UUID PARTNER_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID PAYMENT_ID = UUID.fromString("f7ae3de3-876a-4593-b93e-d678016d554a");
     private static final UUID SUBMISSION_ID = UUID.fromString("99999999-8888-7777-6666-555555555555");
     private static final UUID IDENTIFIER_ENTRY_ID = UUID.fromString("aaaa1111-bbbb-2222-cccc-333333333333");
     private static final Instant VALID_UNTIL = Instant.parse("2027-03-01T00:00:00Z");
@@ -68,6 +72,9 @@ class DefaultEmailCommandPublisherTest {
         outbox = mock(TransactionalOutbox.class);
         businessPartnerService = mock(BusinessPartnerService.class);
         when(businessPartnerService.getContactEmail(PARTNER_ID)).thenReturn(RECIPIENT);
+        when(businessPartnerService.getNotificationContact(PARTNER_ID)).thenReturn(
+            ContactDto.builder().email(RECIPIENT).correspondingLanguage(LanguageDto.FR).build()
+        );
         sentNotificationService = mock(SentNotificationService.class);
         publisher = publisherWithEmailFunctionality(true);
     }
@@ -97,6 +104,10 @@ class DefaultEmailCommandPublisherTest {
     static Stream<Arguments> allEmailTypes() {
         return Stream.of(
             Arguments.of(SUBMISSION_ACCEPTED, byPartnerId(EmailCommandPublisher::submissionAccepted)),
+            Arguments.of(
+                PAYMENT_RECEIPT,
+                (Consumer<EmailCommandPublisher>) p -> p.paymentReceipt(PARTNER_ID, PAYMENT_ID)
+            ),
             Arguments.of(TRUST_REGISTRATION_SUCCEEDED, byPartnerId(EmailCommandPublisher::trustRegistrationSucceeded)),
             Arguments.of(TRUST_REGISTRATION_REJECTED, byPartnerId(EmailCommandPublisher::trustRegistrationRejected)),
             Arguments.of(
@@ -172,6 +183,34 @@ class DefaultEmailCommandPublisherTest {
         assertNoUnresolvedVariables(emailType, body);
     }
 
+    @ParameterizedTest
+    @CsvSource({ "FR,fr", "IT,it", "EN,en", "DE,de", "RM,rm", ",en" })
+    void receiptUsesContactLanguageAndPaymentId(LanguageDto language, String locale) {
+        // GIVEN a contact with this correspondence language; without one the receipt is in English
+        when(businessPartnerService.getNotificationContact(PARTNER_ID)).thenReturn(
+            ContactDto.builder().email(RECIPIENT).correspondingLanguage(language).build()
+        );
+
+        // WHEN
+        publisher.paymentReceipt(PARTNER_ID, PAYMENT_ID);
+
+        // THEN
+        var command = capturePublishedCommand();
+        assertThat(command.getIdentity().getIdempotenceId()).isEqualTo("PAYMENT_RECEIPT-" + PAYMENT_ID);
+        assertThat(command.getPayload().getContext().getPaymentId()).isEqualTo(PAYMENT_ID);
+        assertThat(command.getPayload().getContext().getLocale()).isEqualTo(locale);
+        assertThat(command.getPayload().getTo()).containsExactly(RECIPIENT);
+    }
+
+    @Test
+    void olderEmailTypesLeaveReceiptContextEmpty() {
+        // WHEN
+        publisher.submissionAccepted(PARTNER_ID);
+
+        // THEN
+        assertThat(capturePublishedCommand().getPayload().getContext()).isNull();
+    }
+
     @Test
     void coversEveryEmailType() {
         var covered = allEmailTypes()
@@ -218,6 +257,34 @@ class DefaultEmailCommandPublisherTest {
         publisher.submissionAccepted(PARTNER_ID);
         publisher.submissionAccepted(PARTNER_ID);
 
+        verifyNoInteractions(outbox);
+    }
+
+    @Test
+    void receiptPublishesNothingWhenTheFunctionalityIsDisabled() {
+        // GIVEN
+        var disabledPublisher = publisherWithEmailFunctionality(false);
+
+        // WHEN
+        disabledPublisher.paymentReceipt(PARTNER_ID, PAYMENT_ID);
+
+        // THEN
+        verifyNoInteractions(outbox, businessPartnerService);
+    }
+
+    @Test
+    void receiptPublishesNothingWhenTheContactHasNoEmail() {
+        // GIVEN no contact, then a contact with a blank email
+        when(businessPartnerService.getNotificationContact(PARTNER_ID)).thenReturn(
+            null,
+            ContactDto.builder().email("  ").correspondingLanguage(LanguageDto.FR).build()
+        );
+
+        // WHEN
+        publisher.paymentReceipt(PARTNER_ID, PAYMENT_ID);
+        publisher.paymentReceipt(PARTNER_ID, PAYMENT_ID);
+
+        // THEN
         verifyNoInteractions(outbox);
     }
 

@@ -4,7 +4,7 @@
     <parent>
         <groupId>ch.admin.bj.swiyu</groupId>
         <artifactId>swiyu-core-business-service</artifactId>
-        <version>4.25.11-SNAPSHOT</version>
+        <version>4.26.10-SNAPSHOT</version>
     </parent>
     <artifactId>swiyu-core-business-service-app</artifactId>
     <packaging>jar</packaging>
@@ -28,6 +28,7 @@
         <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>
         <didresolver.version>2.10.1</didresolver.version>
         <openfeign.querydsl.version>7.8</openfeign.querydsl.version>
+        <ti-send-email-command.version>1.1.0</ti-send-email-command.version>
     </properties>
 
     <dependencies>
@@ -366,7 +367,7 @@
         <dependency>
             <groupId>ch.admin.bj.swiyu.messagetype.ti</groupId>
             <artifactId>ti-send-email-command</artifactId>
-            <version>1.0.0</version>
+            <version>${ti-send-email-command.version}</version>
         </dependency>
         <!-- Payment Notification Event -->
         <dependency>

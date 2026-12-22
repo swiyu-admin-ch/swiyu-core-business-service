@@ -10,6 +10,7 @@ import static org.springframework.util.StringUtils.hasText;
 
 import ch.admin.bj.swiyu.core.business.common.TrustBusinessPartnerExpiryReminderTiming;
 import ch.admin.bj.swiyu.core.business.common.api.BusinessPartnerTypeDto;
+import ch.admin.bj.swiyu.core.business.common.api.ContactDto;
 import ch.admin.bj.swiyu.core.business.common.api.ListItemDto;
 import ch.admin.bj.swiyu.core.business.common.api.utils.PageableUtils;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
@@ -456,6 +457,13 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
             .findById(partnerId)
             .orElseThrow(throwNotFoundException(partnerId));
         return businessPartner.getContact() == null ? null : businessPartner.getContact().getEmail();
+    }
+
+    /** Contact details used to address a payment receipt and choose its language. */
+    @Transactional(readOnly = true)
+    public ContactDto getNotificationContact(UUID partnerId) {
+        var partner = businessPartnerRepository.findById(partnerId).orElseThrow(throwNotFoundException(partnerId));
+        return BusinessPartnerMapper.toContactDto(partner.getContact());
     }
 
     /**

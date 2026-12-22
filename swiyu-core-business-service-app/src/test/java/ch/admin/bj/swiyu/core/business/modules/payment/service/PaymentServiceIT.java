@@ -39,6 +39,7 @@ import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentSucceededEvent;
+import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -446,7 +447,8 @@ class PaymentServiceIT {
         assertThat(updated.getPaymentMethod()).isEqualTo("VISA");
         assertThat(updated.getHoldername()).isEqualTo("Max Mustermann");
         verify(saferpayClient, never()).captureTransaction(any());
-        verify(transactionalOutbox).sendMessage(any(), any(), any());
+        verify(transactionalOutbox).sendMessage(any(TiPaymentSucceededEvent.class), any(), anyString());
+        verify(transactionalOutbox).sendMessage(any(TiSendEmailCommand.class), any(), anyString());
     }
 
     @Test
@@ -461,6 +463,7 @@ class PaymentServiceIT {
         assertThat(updated.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(updated.getSaferpayTransactionId()).isEqualTo("txn-456");
         verify(saferpayClient, never()).captureTransaction(any());
+        verify(transactionalOutbox, never()).sendMessage(any(TiSendEmailCommand.class), any(), anyString());
     }
 
     @Test
@@ -611,6 +614,7 @@ class PaymentServiceIT {
         // Then: payment should be FAILED
         var updated = repos.payment.findById(payment.getId()).orElseThrow();
         assertThat(updated.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        verify(transactionalOutbox, never()).sendMessage(any(TiSendEmailCommand.class), any(), anyString());
     }
 
     @Test

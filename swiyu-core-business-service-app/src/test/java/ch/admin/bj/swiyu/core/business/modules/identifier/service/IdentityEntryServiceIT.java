@@ -1,6 +1,9 @@
 package ch.admin.bj.swiyu.core.business.modules.identifier.service;
 
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.DEFAULT_ENTITY;
+import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.ENTITY_B;
+import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.availableInitializedAndDeactivatedEntries;
+import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.identifierEntry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -8,12 +11,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
+import ch.admin.bj.swiyu.core.business.common.api.IdentifierStatusDto;
 import ch.admin.bj.swiyu.core.business.common.api.IdentifierUpdateRequestDto;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.config.JsonSchemaConfig;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessExceptionErrorCode;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
+import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierSchemaConfig;
@@ -25,6 +30,7 @@ import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.registry.identifier.IdentifierRegistryConfig;
 import ch.admin.bj.swiyu.registry.identifier.IdentifierRegistryProperties;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -328,6 +334,98 @@ class IdentityEntryServiceIT {
         assertThat(result.getNumber()).isEqualTo(1);
         assertThat(result.getSize()).isEqualTo(2);
         assertThat(result.getContent()).hasSize(1);
+    }
+
+    @Test
+    void searchIdentifierEntries_byStatus_countsAvailableSlotsOfThePartnerOnly() {
+        // GIVEN
+        repos.identifierEntry.saveAll(availableInitializedAndDeactivatedEntries(DEFAULT_ENTITY));
+        repos.identifierEntry.save(identifierEntry(ENTITY_B));
+
+        // WHEN
+        var result = identifierEntryService.searchIdentifierEntries(
+            IdentifierEntryFilterDto.builder()
+                .businessPartnerId(DEFAULT_ENTITY)
+                .status(List.of(IdentifierStatusDto.NOT_INITIALIZED))
+                .build(),
+            PageRequest.ofSize(1)
+        );
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getContent())
+            .singleElement()
+            .extracting(IdentifierEntryDto::status)
+            .isEqualTo(IdentifierStatusDto.NOT_INITIALIZED);
+    }
+
+    @Test
+    void searchIdentifierEntries_bySeveralStatuses_returnsEntriesInAnyOfThem() {
+        // GIVEN
+        repos.identifierEntry.saveAll(availableInitializedAndDeactivatedEntries(DEFAULT_ENTITY));
+
+        // WHEN
+        var result = identifierEntryService.searchIdentifierEntries(
+            IdentifierEntryFilterDto.builder()
+                .businessPartnerId(DEFAULT_ENTITY)
+                .status(List.of(IdentifierStatusDto.NOT_INITIALIZED, IdentifierStatusDto.INITIALIZED))
+                .build(),
+            PageRequest.ofSize(10)
+        );
+
+        // THEN
+        assertThat(result.getContent())
+            .extracting(IdentifierEntryDto::status)
+            .containsExactlyInAnyOrder(
+                IdentifierStatusDto.NOT_INITIALIZED,
+                IdentifierStatusDto.NOT_INITIALIZED,
+                IdentifierStatusDto.INITIALIZED
+            );
+    }
+
+    @Test
+    void searchIdentifierEntries_statusTakesPrecedenceOverActiveOnly() {
+        // GIVEN
+        repos.identifierEntry.saveAll(availableInitializedAndDeactivatedEntries(DEFAULT_ENTITY));
+
+        // WHEN
+        var result = identifierEntryService.searchIdentifierEntries(
+            IdentifierEntryFilterDto.builder()
+                .businessPartnerId(DEFAULT_ENTITY)
+                .activeOnly(true)
+                .status(List.of(IdentifierStatusDto.NOT_INITIALIZED))
+                .build(),
+            PageRequest.ofSize(10)
+        );
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void searchIdentifierEntries_withoutStatus_keepsTheActiveOnlyBehaviour() {
+        // GIVEN
+        repos.identifierEntry.saveAll(availableInitializedAndDeactivatedEntries(DEFAULT_ENTITY));
+
+        // WHEN
+        var activeOnly = identifierEntryService.searchIdentifierEntries(
+            IdentifierEntryFilterDto.builder()
+                .businessPartnerId(DEFAULT_ENTITY)
+                .activeOnly(true)
+                .status(List.of())
+                .build(),
+            PageRequest.ofSize(10)
+        );
+        var unfiltered = identifierEntryService.searchIdentifierEntries(
+            IdentifierEntryFilterDto.builder().businessPartnerId(DEFAULT_ENTITY).build(),
+            PageRequest.ofSize(10)
+        );
+
+        // THEN
+        assertThat(activeOnly.getContent())
+            .extracting(IdentifierEntryDto::status)
+            .containsExactly(IdentifierStatusDto.INITIALIZED);
+        assertThat(unfiltered.getTotalElements()).isEqualTo(4);
     }
 
     @Test

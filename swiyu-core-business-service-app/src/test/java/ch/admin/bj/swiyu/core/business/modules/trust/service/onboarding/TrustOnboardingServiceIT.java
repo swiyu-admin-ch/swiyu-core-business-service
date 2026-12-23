@@ -35,6 +35,7 @@ import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ValidationException;
+import ch.admin.bj.swiyu.core.business.modules.documents.domain.PartnerDocumentType;
 import ch.admin.bj.swiyu.core.business.modules.documents.service.PartnerDocumentService;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerUpdateDto;
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerIdentityStatus;
@@ -43,7 +44,9 @@ import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartne
 import ch.admin.bj.swiyu.core.business.modules.trust.api.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.publisher.DomainEventPublisher;
+import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotAResubmissionException;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.PartnerDocumentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
@@ -790,7 +793,7 @@ class TrustOnboardingServiceIT {
         forDoi.updateDeclarationOfIntent(new DeclarationOfIntent(doiDocument.id(), null));
         var savedWithDoi = repos.trustOnboardingSubmission.saveAndFlush(forDoi);
 
-        service.submit(resultDto.id(), new TrustOnboardingSubmitRequestDto(savedWithDoi.getVersion()));
+        legacySubmit(resultDto.id(), new TrustOnboardingSubmitRequestDto(savedWithDoi.getVersion()));
         var submitted = repos.trustOnboardingSubmission.findById(resultDto.id());
         Assertions.assertThat(submitted).isPresent();
         Assertions.assertThat(submitted.get().getStatus()).isEqualTo(TrustOnboardingSubmissionStatus.SUBMITTED);
@@ -958,7 +961,7 @@ class TrustOnboardingServiceIT {
         var s = repos.trustOnboardingSubmission.save(trustOnboardingSubmissionEmpty()); // intentionally incomplete
         var id = s.getId();
         var request = new TrustOnboardingSubmitRequestDto(0L);
-        var ex = assertThrows(ValidationException.class, () -> service.submit(id, request));
+        var ex = assertThrows(ValidationException.class, () -> legacySubmit(id, request));
         assertEquals("VALIDATION_ERROR", ex.getCode());
         assertFalse(ex.getViolations().isEmpty());
     }
@@ -983,7 +986,7 @@ class TrustOnboardingServiceIT {
 
         final var id = s.getId();
         final var request = new TrustOnboardingSubmitRequestDto(s.getVersion());
-        var ex = assertThrows(ValidationException.class, () -> service.submit(id, request));
+        var ex = assertThrows(ValidationException.class, () -> legacySubmit(id, request));
         assertEquals("VALIDATION_ERROR", ex.getCode());
         Assertions.assertThat(ex.getViolations()).anyMatch(v -> "declarationOfIntent".equals(v.path()));
         verifyNoInteractions(auditPublisher);
@@ -1019,7 +1022,7 @@ class TrustOnboardingServiceIT {
         TrustOnboardingSubmission finalS = s;
         var request = new TrustOnboardingSubmitRequestDto(finalS.getVersion());
         var submissionId = finalS.getId();
-        assertDoesNotThrow(() -> service.submit(submissionId, request));
+        assertDoesNotThrow(() -> legacySubmit(submissionId, request));
 
         var refreshed = repos.trustOnboardingSubmission.findById(s.getId()).orElseThrow();
         // assert status transitioned to SUBMITTED, submittedAt set, etc.
@@ -1034,7 +1037,7 @@ class TrustOnboardingServiceIT {
         final var id = s.getId();
 
         var request = new TrustOnboardingSubmitRequestDto(s.getVersion() + 1);
-        assertThrows(OptimisticLockException.class, () -> service.submit(id, request));
+        assertThrows(OptimisticLockException.class, () -> legacySubmit(id, request));
     }
 
     @Test
@@ -1042,7 +1045,7 @@ class TrustOnboardingServiceIT {
         var uuid = UUID.randomUUID();
         var request = new TrustOnboardingSubmitRequestDto(1L);
 
-        assertThrows(ResourceNotFoundException.class, () -> service.submit(uuid, request));
+        assertThrows(ResourceNotFoundException.class, () -> legacySubmit(uuid, request));
     }
 
     @Test
@@ -2031,7 +2034,7 @@ class TrustOnboardingServiceIT {
         var request = new TrustOnboardingSubmitRequestDto(submission.getVersion());
         var submissionId = fixture.submissionId();
 
-        assertThrows(expectedException, () -> service.submit(submissionId, request));
+        assertThrows(expectedException, () -> legacySubmit(submissionId, request));
     }
 
     private static Stream<Arguments> didSetMismatchCases() {
@@ -2104,7 +2107,7 @@ class TrustOnboardingServiceIT {
         var request = new TrustOnboardingSubmitRequestDto(submission.getVersion());
         var submissionId = fixture.submissionId();
 
-        assertDoesNotThrow(() -> service.submit(submissionId, request));
+        assertDoesNotThrow(() -> legacySubmit(submissionId, request));
     }
 
     /**
@@ -2373,5 +2376,116 @@ class TrustOnboardingServiceIT {
         submission.updateDeclarationOfIntent(new DeclarationOfIntent(document.id(), null));
         repos.trustOnboardingSubmission.save(submission);
         return submission;
+    }
+
+    @Test
+    void resubmit_afterAnInformationRequest_submitsAgainWithoutAnOrderOrPayment() {
+        // GIVEN a submission that was submitted once and then sent back with an information request
+        var submissionId = saveSubmittableSubmissionOfNewBusinessPartner().getId();
+        service.submitForSettledOrder(submissionId);
+        requestInformationAndEdit(submissionId);
+
+        // WHEN
+        service.resubmit(submissionId, submitRequestFor(submissionId));
+
+        // THEN it is submitted again, without an order or a payment
+        var resubmitted = repos.trustOnboardingSubmission.findById(submissionId).orElseThrow();
+        assertThat(resubmitted.getStatus()).isEqualTo(SUBMITTED);
+        assertThat(resubmitted.getSubmissionCount()).isEqualTo(2);
+        assertThat(repos.order.count()).isZero();
+        assertThat(repos.payment.count()).isZero();
+        verify(domainEventPublisher, times(2)).publishTiTrustOnboardingSubmissionAcceptedEvent(any());
+    }
+
+    @Test
+    void resubmit_hasNoLimit() {
+        // GIVEN a submission that was already resubmitted once and sent back again
+        var submissionId = saveSubmittableSubmissionOfNewBusinessPartner().getId();
+        service.submitForSettledOrder(submissionId);
+        requestInformationAndEdit(submissionId);
+        service.resubmit(submissionId, submitRequestFor(submissionId));
+        requestInformationAndEdit(submissionId);
+
+        // WHEN
+        service.resubmit(submissionId, submitRequestFor(submissionId));
+
+        // THEN
+        var resubmitted = repos.trustOnboardingSubmission.findById(submissionId).orElseThrow();
+        assertThat(resubmitted.getStatus()).isEqualTo(SUBMITTED);
+        assertThat(resubmitted.getSubmissionCount()).isEqualTo(3);
+    }
+
+    @Test
+    void resubmit_ofANeverSubmittedSubmission_isRefused() {
+        // GIVEN a complete submission that was never submitted
+        var submissionId = saveSubmittableSubmissionOfNewBusinessPartner().getId();
+        var request = submitRequestFor(submissionId);
+
+        // WHEN / THEN
+        Assertions.assertThatThrownBy(() -> service.resubmit(submissionId, request))
+            .isInstanceOf(SubmissionNotAResubmissionException.class)
+            .hasMessageContaining(submissionId.toString());
+
+        // THEN nothing was changed or sent
+        var unchanged = repos.trustOnboardingSubmission.findById(submissionId).orElseThrow();
+        assertThat(unchanged.getStatus()).isEqualTo(UNSUBMITTED);
+        assertThat(unchanged.getSubmissionCount()).isZero();
+        verify(domainEventPublisher, never()).publishTiTrustOnboardingSubmissionAcceptedEvent(any());
+    }
+
+    @Test
+    void resubmit_withAStaleVersion_isRefused() {
+        // GIVEN a submission sent back with an information request and a request with an outdated version
+        var submissionId = saveSubmittableSubmissionOfNewBusinessPartner().getId();
+        service.submitForSettledOrder(submissionId);
+        requestInformationAndEdit(submissionId);
+        var stale = new TrustOnboardingSubmitRequestDto(submitRequestFor(submissionId).getVersion() - 1);
+
+        // WHEN / THEN
+        assertThrows(OptimisticLockException.class, () -> service.resubmit(submissionId, stale));
+    }
+
+    /** The trust team asks for more information and the partner edits the submission, proving its DIDs again. */
+    private void requestInformationAndEdit(UUID submissionId) {
+        service.markAsInformationRequested(submissionId, Instant.now().plus(Duration.ofDays(30)), "Missing document");
+        var submission = repos.trustOnboardingSubmission.findById(submissionId).orElseThrow();
+        submission.markAsUnsubmitted();
+        submission.submitProofOfPossessions(
+            submission.getProofOfPossessions().stream().map(ProofOfPossession::toValid).toList()
+        );
+        repos.trustOnboardingSubmission.saveAndFlush(submission);
+    }
+
+    // The legacy submit stays tested until it is removed together with its endpoint.
+    @SuppressWarnings("java:S5738")
+    private void legacySubmit(UUID submissionId, TrustOnboardingSubmitRequestDto request) {
+        service.submit(submissionId, request);
+    }
+
+    private TrustOnboardingSubmitRequestDto submitRequestFor(UUID submissionId) {
+        return new TrustOnboardingSubmitRequestDto(
+            repos.trustOnboardingSubmission.findById(submissionId).orElseThrow().getVersion()
+        );
+    }
+
+    /** A complete, never submitted submission with a declaration of intent and valid proofs of its own new partner. */
+    private TrustOnboardingSubmission saveSubmittableSubmissionOfNewBusinessPartner() {
+        var partnerId = UUID.randomUUID();
+        repos.businessPartner.saveAndFlush(BusinessEntityTestData.businessPartnerOfTypeBusiness(partnerId));
+        var submission = repos.trustOnboardingSubmission.saveAndFlush(
+            trustOnboardingSubmission(UUID.randomUUID(), partnerId, UNSUBMITTED)
+        );
+        var document = repos.partnerDocuments.saveAndFlush(
+            PartnerDocumentTestData.partnerDocumemt(
+                partnerId,
+                PartnerDocumentType.TRUST_ONBOARDING_DECLARATION_OF_INTENT,
+                submission.getId()
+            )
+        );
+        submission.updateDeclarationOfIntent(declarationOfIntent(document.getId()));
+        submission.submitProofOfPossessions(
+            submission.getProofOfPossessions().stream().map(ProofOfPossession::toValid).toList()
+        );
+        return repos.trustOnboardingSubmission.saveAndFlush(submission);
     }
 }

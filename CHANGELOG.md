@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.28.5
+
+### Fixed
+
+- Document the deprecated trust onboarding submit endpoint and keep its remaining tests free of Sonar findings.
+
+## 4.28.4
+
+### Added
+
+- Resubmit a trust onboarding submission after an information request without a new order. A submission that was
+  never submitted is refused with the error code `submission_not_a_resubmission`.
+
+### Deprecated
+
+- The trust onboarding submit endpoint. The first submission is sent when its order is settled; resubmissions use the
+  new resubmit endpoint.
+
+## 4.27.5
+
+### Added
+
+- Filter the internal identifier search by one or more statuses, so the available DID slots of a partner
+  (`NOT_INITIALIZED` entries) can be counted. Without a status the search still returns only initialized entries.
+
+## 4.26.11
+
+### Changed
+
+- Run Surefire and Failsafe in two forked JVMs by default, overridable with `-Dtest.forkCount=<n>`, and drop the
+  obsolete Surefire parallel configuration, cutting the full Maven test cycle by about 17 %
+- Run Checkstyle and Spotless checks in the `bit-profile` Maven profile (activated by the build pipeline with
+  `-Pbit-profile`) instead of on every local build
+- Skip OpenAPI code generation when the specification is unchanged
+- Bind the test server port and GreenMail SMTP port dynamically instead of reusing fixed ports 1235 and 3025, so tests
+  can run concurrently in the pipeline
+
 ## 4.26.10
 
 ### Fixed

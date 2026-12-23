@@ -29,6 +29,15 @@ public class IdentifierEntryMapper {
             .build();
     }
 
+    public static IdentifierStatus toIdentifierStatus(IdentifierStatusDto status) {
+        return switch (status) {
+            case NOT_INITIALIZED -> IdentifierStatus.NOT_INITIALIZED;
+            case INITIALIZED -> IdentifierStatus.INITIALIZED;
+            case USER_DEACTIVATED -> IdentifierStatus.USER_DEACTIVATED;
+            case DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT -> IdentifierStatus.DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT;
+        };
+    }
+
     private static IdentifierStatusDto toIdentifierStatusDto(IdentifierStatus status) {
         return switch (status) {
             case NOT_INITIALIZED -> IdentifierStatusDto.NOT_INITIALIZED;

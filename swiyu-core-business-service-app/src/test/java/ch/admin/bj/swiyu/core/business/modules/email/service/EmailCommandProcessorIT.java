@@ -37,6 +37,7 @@ import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitia
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommand;
 import ch.admin.bj.swiyu.messagetype.ti.TiSendEmailCommandPayload;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
+import com.icegreen.greenmail.store.FolderException;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Part;
@@ -55,6 +56,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mail.MailSendException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.ObjectMapper;
@@ -72,8 +75,19 @@ import tools.jackson.databind.ObjectMapper;
 @WithJeapAuthenticationToken(username = "Test")
 class EmailCommandProcessorIT {
 
+    /**
+     * Per-class lifecycle so the dynamic SMTP port is already bound when the Spring context is
+     * created and {@code spring.mail.port} can be wired to it. Mailboxes are purged before each test.
+     */
     @RegisterExtension
-    static final GreenMailExtension GREEN_MAIL = new GreenMailExtension(ServerSetupTest.SMTP);
+    static final GreenMailExtension GREEN_MAIL = new GreenMailExtension(
+        ServerSetupTest.SMTP.dynamicPort()
+    ).withPerMethodLifecycle(false);
+
+    @DynamicPropertySource
+    static void mailProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.mail.port", () -> GREEN_MAIL.getSmtp().getPort());
+    }
 
     /**
      * What the publisher puts on the topic since EID-6921: the rendered HTML document, in the field
@@ -131,7 +145,8 @@ class EmailCommandProcessorIT {
     TransactionalOutbox outbox;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws FolderException {
+        GREEN_MAIL.purgeEmailFromAllMailboxes();
         sentNotificationRepository.deleteAll();
         reset(auditPublisher);
     }

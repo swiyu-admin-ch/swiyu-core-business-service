@@ -48,15 +48,6 @@ public class IdentifierEntryService {
     private final AuditPublisher auditPublisher;
     private final ObjectProvider<EmailCommandPublisher> emailCommandPublisher;
 
-    private static IdentifierStatus toIdentifierStatus(IdentifierStatusDto status) {
-        return switch (status) {
-            case NOT_INITIALIZED -> IdentifierStatus.NOT_INITIALIZED;
-            case INITIALIZED -> IdentifierStatus.INITIALIZED;
-            case USER_DEACTIVATED -> IdentifierStatus.USER_DEACTIVATED;
-            case DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT -> IdentifierStatus.DEACTIVATED_BY_MIGRATION_BECAUSE_OF_UNSUPPORTED_FORMAT;
-        };
-    }
-
     @Transactional(readOnly = true)
     public IdentifierEntryLimitsDto getLimits(@Valid @NotNull UUID businessEntityId) {
         return new IdentifierEntryLimitsDto(
@@ -75,7 +66,7 @@ public class IdentifierEntryService {
 
     @Transactional(readOnly = true)
     public long countByStatus(IdentifierStatusDto status) {
-        return identifierEntryRepository.countByStatus(toIdentifierStatus(status));
+        return identifierEntryRepository.countByStatus(IdentifierEntryMapper.toIdentifierStatus(status));
     }
 
     @Transactional
@@ -142,7 +133,9 @@ public class IdentifierEntryService {
         if (filter.businessPartnerId() != null) {
             where.and(q.businessEntityId.eq(filter.businessPartnerId()));
         }
-        if (Boolean.TRUE.equals(filter.activeOnly())) {
+        if (filter.status() != null && !filter.status().isEmpty()) {
+            where.and(q.status.in(filter.status().stream().map(IdentifierEntryMapper::toIdentifierStatus).toList()));
+        } else if (Boolean.TRUE.equals(filter.activeOnly())) {
             where.and(q.status.eq(IdentifierStatus.INITIALIZED));
         }
         return identifierEntryRepository

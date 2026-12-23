@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.identifier.infrastructure.web;
 
+import ch.admin.bj.swiyu.core.business.common.api.IdentifierStatusDto;
 import ch.admin.bj.swiyu.core.business.common.api.IdentifierUpdateRequestDto;
 import ch.admin.bj.swiyu.core.business.common.demodata.DemoDataConstants;
 import ch.admin.bj.swiyu.core.business.common.security.RequireActiveBusinessPartner;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.converters.models.PageableAsQueryParam;
@@ -71,13 +73,17 @@ public class IdentifierInternalController {
             description = "The business partner id provided by the self service api.",
             example = "8432e1f3-8119-4fb9-a879-190ab2cb9deb"
         ) @NotNull @Valid UUID partnerId,
+        @RequestParam(required = false) @Parameter(
+            description = "Return only entries in one of these states; repeat the parameter for several values. " +
+                "Without it, only INITIALIZED entries are returned. NOT_INITIALIZED entries are the available DID slots."
+        ) List<IdentifierStatusDto> status,
         @SortDefault(sort = "updatedAt", direction = Sort.Direction.DESC) @Parameter(
             hidden = true
         ) final Pageable pageable
     ) {
         return new PagedModel<>(
             identifierEntryService.searchIdentifierEntries(
-                IdentifierEntryFilterDto.builder().businessPartnerId(partnerId).activeOnly(true).build(),
+                IdentifierEntryFilterDto.builder().businessPartnerId(partnerId).activeOnly(true).status(status).build(),
                 pageable
             )
         );

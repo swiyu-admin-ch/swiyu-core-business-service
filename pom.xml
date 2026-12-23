@@ -4,7 +4,7 @@
 
     <groupId>ch.admin.bj.swiyu</groupId>
     <artifactId>swiyu-core-business-service</artifactId>
-    <version>4.26.10-SNAPSHOT</version>
+    <version>4.28.5-SNAPSHOT</version>
     <packaging>pom</packaging>
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
@@ -28,6 +28,12 @@
         <prettier.version>3.8.1</prettier.version>
         <prettier-plugin-java.version>2.8.1</prettier-plugin-java.version>
         <sonar.scm.disabled>true</sonar.scm.disabled>
+        <!--
+            Number of forked JVMs for surefire and failsafe, overridable with -Dtest.forkCount=<n>.
+            Every fork has its own static Testcontainers (PostgreSQL, MinIO) and embedded Kafka,
+            so databases and brokers stay isolated per fork without any cross-fork sharing.
+        -->
+        <test.forkCount>2</test.forkCount>
     </properties>
 
 
@@ -132,94 +138,21 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Run tests in parallel by default; PaymentServiceIT uses @Execution(SAME_THREAD) for sequential execution -->
-                    <parallel>methods</parallel>
-                    <threadCount>4</threadCount>
-                    <perCoreThreadCount>false</perCoreThreadCount>
+                    <!-- Tests run in separate forked JVMs, not in parallel within one JVM (JUnit 5 ignores legacy parallel/threadCount). -->
+                    <forkCount>${test.forkCount}</forkCount>
+                    <reuseForks>true</reuseForks>
                 </configuration>
             </plugin>
 
             <plugin>
-                <!-- See https://www.baeldung.com/checkstyle-java for more info -->
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-checkstyle-plugin</artifactId>
-                <version>${maven-checkstyle-plugin.version}</version>
+                <artifactId>maven-failsafe-plugin</artifactId>
                 <configuration>
-                    <!-- See https://checkstyle.sourceforge.io/config.html -->
-                    <configLocation>google_checks.xml</configLocation>
+                    <forkCount>${test.forkCount}</forkCount>
+                    <reuseForks>true</reuseForks>
                 </configuration>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>check</goal>
-                        </goals>
-                    </execution>
-                </executions>
             </plugin>
 
-            <plugin>
-                <groupId>com.diffplug.spotless</groupId>
-                <artifactId>spotless-maven-plugin</artifactId>
-                <version>${spotless-maven-plugin.version}</version>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>check</goal>
-                        </goals>
-                    </execution>
-                </executions>
-                <configuration>
-                    <upToDateChecking>
-                        <!--
-                            upToDateChecking creates a cache in the target directory to only reformat modified files — improves performance.
-                            Enabled by default since version 2.35.0, but explicitly set here so it can be temporarily disabled locally if merge issues occur.
-                        -->
-                        <enabled>true</enabled>
-                    </upToDateChecking>
-                    <java>
-                        <includes>
-                            <include>src/main/java/**/*.java</include>
-                            <include>src/test/java/**/*.java</include>
-                        </includes>
-                        <cleanthat>
-                            <version>${cleanthat.version}</version>
-                            <sourceJdk>${java.version}</sourceJdk>
-                            <mutators>
-                                <mutator>SafeAndConsensual</mutator>
-                                <mutator>SafeButNotConsensual</mutator>
-                            </mutators>
-                            <includeDraft>true</includeDraft>
-                            <excludedMutators>
-                                <excludedMutator>AvoidInlineConditionals</excludedMutator>
-                                <excludedMutator>ForEachAddToStreamCollectToCollection</excludedMutator>
-                                <excludedMutator>NullCheckToOptionalOfNullable</excludedMutator>
-                                <excludedMutator>GuavaMutators</excludedMutator>
-                                <excludedMutator>GuavaStringsIsNullOrEmpty</excludedMutator>
-                                <excludedMutator>LoopIntRangeToIntStreamForEach</excludedMutator>
-                                <excludedMutator>ForEachToIterableForEach</excludedMutator>
-                                <excludedMutator>StreamForEachNestingForLoopToFlatMap</excludedMutator>
-                                <excludedMutator>RemoveExplicitCallToSuper</excludedMutator>
-                            </excludedMutators>
-                        </cleanthat>
-                        <importOrder>
-                            <order>java,javax,com,de,lombok,net,org</order>
-                        </importOrder>
-                        <removeUnusedImports />
-                        <prettier>
-                            <devDependencies>
-                                <prettier>${prettier.version}</prettier>
-                                <prettier-plugin-java>${prettier-plugin-java.version}</prettier-plugin-java>
-                            </devDependencies>
-                            <config>
-                                <tabWidth>4</tabWidth>
-                                <parser>java</parser>
-                                <printWidth>120</printWidth>
-                                <plugins>prettier-plugin-java</plugins>
-                            </config>
-                        </prettier>
-                    </java>
-                </configuration>
-            </plugin>
             <!-- Needed by RHOS Java Build Pipeline -->
             <plugin>
                 <groupId>org.sonarsource.scanner.maven</groupId>
@@ -233,4 +166,96 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Activated in the build pipeline via -Pbit-profile to run static checks there but not on every local build. -->
+        <profile>
+            <id>bit-profile</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <!-- See https://www.baeldung.com/checkstyle-java for more info -->
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-checkstyle-plugin</artifactId>
+                        <version>${maven-checkstyle-plugin.version}</version>
+                        <configuration>
+                            <!-- See https://checkstyle.sourceforge.io/config.html -->
+                            <configLocation>google_checks.xml</configLocation>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>com.diffplug.spotless</groupId>
+                        <artifactId>spotless-maven-plugin</artifactId>
+                        <version>${spotless-maven-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <upToDateChecking>
+                                <!--
+                                    upToDateChecking creates a cache in the target directory to only reformat modified files — improves performance.
+                                    Enabled by default since version 2.35.0, but explicitly set here so it can be temporarily disabled locally if merge issues occur.
+                                -->
+                                <enabled>true</enabled>
+                            </upToDateChecking>
+                            <java>
+                                <includes>
+                                    <include>src/main/java/**/*.java</include>
+                                    <include>src/test/java/**/*.java</include>
+                                </includes>
+                                <cleanthat>
+                                    <version>${cleanthat.version}</version>
+                                    <sourceJdk>${java.version}</sourceJdk>
+                                    <mutators>
+                                        <mutator>SafeAndConsensual</mutator>
+                                        <mutator>SafeButNotConsensual</mutator>
+                                    </mutators>
+                                    <includeDraft>true</includeDraft>
+                                    <excludedMutators>
+                                        <excludedMutator>AvoidInlineConditionals</excludedMutator>
+                                        <excludedMutator>ForEachAddToStreamCollectToCollection</excludedMutator>
+                                        <excludedMutator>NullCheckToOptionalOfNullable</excludedMutator>
+                                        <excludedMutator>GuavaMutators</excludedMutator>
+                                        <excludedMutator>GuavaStringsIsNullOrEmpty</excludedMutator>
+                                        <excludedMutator>LoopIntRangeToIntStreamForEach</excludedMutator>
+                                        <excludedMutator>ForEachToIterableForEach</excludedMutator>
+                                        <excludedMutator>StreamForEachNestingForLoopToFlatMap</excludedMutator>
+                                        <excludedMutator>RemoveExplicitCallToSuper</excludedMutator>
+                                    </excludedMutators>
+                                </cleanthat>
+                                <importOrder>
+                                    <order>java,javax,com,de,lombok,net,org</order>
+                                </importOrder>
+                                <removeUnusedImports />
+                                <prettier>
+                                    <devDependencies>
+                                        <prettier>${prettier.version}</prettier>
+                                        <prettier-plugin-java>${prettier-plugin-java.version}</prettier-plugin-java>
+                                    </devDependencies>
+                                    <config>
+                                        <tabWidth>4</tabWidth>
+                                        <parser>java</parser>
+                                        <printWidth>120</printWidth>
+                                        <plugins>prettier-plugin-java</plugins>
+                                    </config>
+                                </prettier>
+                            </java>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

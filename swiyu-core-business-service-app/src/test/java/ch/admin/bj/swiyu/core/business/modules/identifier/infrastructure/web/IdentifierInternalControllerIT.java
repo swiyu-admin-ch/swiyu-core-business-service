@@ -1,16 +1,19 @@
 package ch.admin.bj.swiyu.core.business.modules.identifier.infrastructure.web;
 
+import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.availableInitializedAndDeactivatedEntries;
 import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.identifierEntry;
 import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.identifierEntry_Initialized;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
+import ch.admin.bj.swiyu.core.business.common.api.IdentifierStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.api.IdentifierEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntryRepository;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +37,8 @@ import tools.jackson.databind.ObjectMapper;
 class IdentifierInternalControllerIT {
 
     static final String BASE_URL = "/api/v1/internal/identifier";
+    static final String PARTNER_A_ENTRIES_URL =
+        BASE_URL + "/business-entities/" + BusinessEntityTestData.ENTITY_A_S + "/identifier/";
 
     @Autowired
     ObjectMapper objectMapper;
@@ -46,6 +51,16 @@ class IdentifierInternalControllerIT {
 
     @Autowired
     IdentifierEntryRepository identifierEntryRepository;
+
+    @BeforeEach
+    void deleteIdentifierEntriesOfTestPartners() {
+        identifierEntryRepository.deleteAll(
+            identifierEntryRepository.findAllByBusinessEntityId(BusinessEntityTestData.ENTITY_A)
+        );
+        identifierEntryRepository.deleteAll(
+            identifierEntryRepository.findAllByBusinessEntityId(BusinessEntityTestData.ENTITY_B)
+        );
+    }
 
     @Test
     @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
@@ -108,5 +123,101 @@ class IdentifierInternalControllerIT {
         // THEN
         assertThat(result).isNotNull();
         assertThat(result.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
+    void getIdentifierEntries_byStatus_countsAvailableSlots() throws Exception {
+        // GIVEN
+        identifierEntryRepository.saveAll(availableInitializedAndDeactivatedEntries(BusinessEntityTestData.ENTITY_A));
+        identifierEntryRepository.save(identifierEntry(BusinessEntityTestData.ENTITY_B));
+
+        // WHEN
+        var result = getEntriesOfPartnerA("?status=NOT_INITIALIZED&size=1");
+
+        // THEN
+        assertThat(result.getMetadata().totalElements()).isEqualTo(2);
+        assertThat(result.getContent())
+            .singleElement()
+            .extracting(IdentifierEntryDto::status)
+            .isEqualTo(IdentifierStatusDto.NOT_INITIALIZED);
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
+    void getIdentifierEntries_withRepeatedStatus_bindsEveryValue() throws Exception {
+        // GIVEN
+        identifierEntryRepository.saveAll(availableInitializedAndDeactivatedEntries(BusinessEntityTestData.ENTITY_A));
+
+        // WHEN
+        var result = getEntriesOfPartnerA("?status=NOT_INITIALIZED&status=INITIALIZED");
+
+        // THEN
+        assertThat(result.getContent())
+            .extracting(IdentifierEntryDto::status)
+            .containsExactlyInAnyOrder(
+                IdentifierStatusDto.NOT_INITIALIZED,
+                IdentifierStatusDto.NOT_INITIALIZED,
+                IdentifierStatusDto.INITIALIZED
+            );
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
+    void getIdentifierEntries_withoutStatus_returnsOnlyInitializedEntries() throws Exception {
+        // GIVEN
+        identifierEntryRepository.saveAll(availableInitializedAndDeactivatedEntries(BusinessEntityTestData.ENTITY_A));
+
+        // WHEN
+        var result = getEntriesOfPartnerA("");
+
+        // THEN
+        assertThat(result.getContent())
+            .extracting(IdentifierEntryDto::status)
+            .containsExactly(IdentifierStatusDto.INITIALIZED);
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
+    void getIdentifierEntries_withoutMatch_returnsAnEmptyPage() throws Exception {
+        // GIVEN
+        identifierEntryRepository.save(
+            identifierEntry_Initialized(
+                BusinessEntityTestData.ENTITY_A,
+                "did:swiyu:7abc96db-2ade-4b6c-baaf-b4f461cdabed"
+            )
+        );
+
+        // WHEN
+        var result = getEntriesOfPartnerA("?status=NOT_INITIALIZED");
+
+        // THEN
+        assertThat(result.getMetadata().totalElements()).isZero();
+        assertThat(result.getContent()).isEmpty();
+    }
+
+    @Test
+    @WithJeapAuthenticationToken(bpRoles = { BusinessEntityTestData.ENTITY_A_S + " = ti_@identifier_#read" })
+    void getIdentifierEntries_withUnknownStatus_isRejected() throws Exception {
+        // WHEN
+        var response = mockMvc
+            .perform(MockMvcRequestBuilders.get(PARTNER_A_ENTRIES_URL + "?status=UNKNOWN"))
+            .andReturn()
+            .getResponse();
+
+        // THEN
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    private RestResponsePage<IdentifierEntryDto> getEntriesOfPartnerA(String query) throws Exception {
+        var response = mockMvc
+            .perform(MockMvcRequestBuilders.get(PARTNER_A_ENTRIES_URL + query))
+            .andReturn()
+            .getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        return objectMapper.readValue(
+            response.getContentAsString(),
+            new TypeReference<RestResponsePage<IdentifierEntryDto>>() {}
+        );
     }
 }

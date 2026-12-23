@@ -5,6 +5,7 @@ import static ch.admin.bj.swiyu.core.business.common.did.DidUtil.parseIdentifier
 import ch.admin.bj.swiyu.core.business.common.utils.FileUtil;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntryRepository;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -78,6 +79,22 @@ public class IdentifierTestData {
         var entity = new IdentifierEntry(parseIdentifierEntryId(did), businessPartnerId);
         entity.updateDidAndActivate(did);
         return entity;
+    }
+
+    public static IdentifierEntry identifierEntry_Deactivated(UUID businessPartnerId, String did) {
+        var entity = identifierEntry_Initialized(businessPartnerId, did);
+        entity.deactivate();
+        return entity;
+    }
+
+    /** Two available slots, one initialized and one deactivated entry. */
+    public static List<IdentifierEntry> availableInitializedAndDeactivatedEntries(UUID businessPartnerId) {
+        return List.of(
+            identifierEntry(businessPartnerId),
+            identifierEntry(businessPartnerId),
+            identifierEntry_Initialized(businessPartnerId, "did:swiyu:5abc96db-2ade-4b6c-baaf-b4f461cdabed"),
+            identifierEntry_Deactivated(businessPartnerId, "did:swiyu:6abc96db-2ade-4b6c-baaf-b4f461cdabed")
+        );
     }
 
     public String validDidTdwLog() {

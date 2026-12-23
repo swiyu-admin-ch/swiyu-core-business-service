@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bj.swiyu.core.business.common.domain.BusinessPartnerType;
+import ch.admin.bj.swiyu.core.business.modules.documents.domain.PartnerDocumentType;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionDto;
 import ch.admin.bj.swiyu.core.business.modules.trust.api.TrustOnboardingSubmissionListItemDto;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.ProofOfPossession;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmission;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionStatus;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.PartnerDocumentTestData;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
@@ -23,8 +28,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -46,6 +53,10 @@ class TrustOnboardingSubmissionInternalControllerIT {
 
     @Autowired
     private TestRepositories testRepositories;
+
+    /** A successful (re)submission writes the audit record and the accepted event to the outbox. */
+    @MockitoBean
+    private TransactionalOutbox transactionalOutbox;
 
     @BeforeEach
     void setUp() {
@@ -228,6 +239,94 @@ class TrustOnboardingSubmissionInternalControllerIT {
                     .content(invalidRequestBody)
             )
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithExtendedJeapAuthenticationToken(
+        subject = "deadbeef-0000-0000-0000-000000000000",
+        bpRoles = "deadbeef-0000-0000-0000-000000000000 = ti_@trustonboardingsubmission_#write"
+    )
+    void resubmit_afterAnInformationRequest_returnsOk() throws Exception {
+        // GIVEN
+        var submission = saveSubmittableSubmissionOfActivePartnerA(true);
+
+        // WHEN
+        mockMvc.perform(resubmitRequest(submission)).andExpect(status().isOk());
+
+        // THEN
+        var resubmitted = testRepositories.trustOnboardingSubmission.findById(submission.getId()).orElseThrow();
+        assertThat(resubmitted.getSubmissionCount()).isEqualTo(2);
+    }
+
+    @Test
+    @WithExtendedJeapAuthenticationToken(
+        subject = "deadbeef-0000-0000-0000-000000000000",
+        bpRoles = "deadbeef-0000-0000-0000-000000000000 = ti_@trustonboardingsubmission_#write"
+    )
+    void resubmit_ofANeverSubmittedSubmission_returnsBadRequestWithItsOwnCode() throws Exception {
+        // GIVEN
+        var submission = saveSubmittableSubmissionOfActivePartnerA(false);
+
+        // WHEN / THEN
+        mockMvc
+            .perform(resubmitRequest(submission))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("submission_not_a_resubmission"));
+    }
+
+    @Test
+    @WithExtendedJeapAuthenticationToken(
+        subject = "aaaaaaaa-0000-0000-0000-000000000000",
+        bpRoles = "aaaaaaaa-0000-0000-0000-000000000000 = ti_@trustonboardingsubmission_#write"
+    )
+    void resubmit_ofAnotherPartnersSubmission_isForbidden() throws Exception {
+        // GIVEN
+        var submission = saveSubmittableSubmissionOfActivePartnerA(true);
+
+        // WHEN / THEN
+        mockMvc.perform(resubmitRequest(submission)).andExpect(status().isForbidden());
+    }
+
+    private static MockHttpServletRequestBuilder resubmitRequest(TrustOnboardingSubmission submission) {
+        return MockMvcRequestBuilders.post(
+            "/api/v1/internal/trust/trust-onboarding-submission/{id}/resubmit",
+            submission.getId()
+        )
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\": " + submission.getVersion() + "}");
+    }
+
+    /** A complete submission of the active partner A; submitted before means an information request was answered. */
+    private TrustOnboardingSubmission saveSubmittableSubmissionOfActivePartnerA(boolean submittedBefore) {
+        var partner = testRepositories.businessPartner
+            .findById(BusinessEntityTestData.ENTITY_A)
+            .orElseGet(() -> testRepositories.businessPartner.save(BusinessEntityTestData.businessPartnerA()));
+        partner.changeType(BusinessPartnerType.BUSINESS);
+        partner.markAsProvisioned();
+        testRepositories.businessPartner.saveAndFlush(partner);
+        var submission = testRepositories.trustOnboardingSubmission.saveAndFlush(
+            trustOnboardingSubmission(
+                UUID.randomUUID(),
+                BusinessEntityTestData.ENTITY_A,
+                TrustOnboardingSubmissionStatus.UNSUBMITTED
+            )
+        );
+        var document = testRepositories.partnerDocuments.saveAndFlush(
+            PartnerDocumentTestData.partnerDocumemt(
+                BusinessEntityTestData.ENTITY_A,
+                PartnerDocumentType.TRUST_ONBOARDING_DECLARATION_OF_INTENT,
+                submission.getId()
+            )
+        );
+        submission.updateDeclarationOfIntent(declarationOfIntent(document.getId()));
+        submission.submitProofOfPossessions(
+            submission.getProofOfPossessions().stream().map(ProofOfPossession::toValid).toList()
+        );
+        if (submittedBefore) {
+            submission.markAsSubmitted();
+            submission.markAsUnsubmitted();
+        }
+        return testRepositories.trustOnboardingSubmission.saveAndFlush(submission);
     }
 
     private String asJsonString(Object object) throws JacksonException {

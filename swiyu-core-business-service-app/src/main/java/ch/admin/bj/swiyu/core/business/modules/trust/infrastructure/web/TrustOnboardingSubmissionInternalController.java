@@ -125,6 +125,11 @@ public class TrustOnboardingSubmissionInternalController {
         return trustOnboardingService.updateTrustOnboardingSubmission(id, submission);
     }
 
+    /**
+     * Legacy: submits a trust onboarding submission without an order.
+     *
+     * @deprecated the first submission is sent when its order is settled, a resubmission uses {@link #resubmit}
+     */
     @PreAuthorize("hasRole('trustonboardingsubmission','write')")
     @PostMapping("/{id}/submit")
     @ApiResponse(responseCode = "200", description = "Success")
@@ -160,10 +165,64 @@ public class TrustOnboardingSubmissionInternalController {
             schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
         )
     )
+    @Operation(
+        summary = "Submit a trust onboarding submission.",
+        description = "Deprecated: the first submission is sent when its order is settled; resubmit after an " +
+            "information request with POST /api/v1/internal/trust/trust-onboarding-submission/{id}/resubmit.",
+        deprecated = true
+    )
+    @Deprecated(since = "4.28.1", forRemoval = true)
+    @SuppressWarnings("java:S1133") // tracked for removal in EID-7408, together with its service method
     public void submit(@PathVariable @Valid UUID id, @Valid @RequestBody TrustOnboardingSubmitRequestDto submission) {
         var partnerId = validateWritePermission(id);
         requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
         trustOnboardingService.submit(id, submission);
+    }
+
+    @PreAuthorize("hasRole('trustonboardingsubmission','write')")
+    @PostMapping("/{id}/resubmit")
+    @Operation(
+        summary = "Resubmit a trust onboarding submission after an information request.",
+        description = "Sends the same submission again without a new order or payment. A submission that was never " +
+            "submitted is refused with SUBMISSION_NOT_A_RESUBMISSION."
+    )
+    @ApiResponse(responseCode = "200", description = "Success")
+    @ApiResponse(
+        responseCode = "400",
+        description = "Business validation failed. Possible error codes: DATA_INVALID, SUBMISSION_NOT_A_RESUBMISSION.",
+        content = @Content(
+            mediaType = "application/json",
+            schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
+        )
+    )
+    @ApiResponse(
+        responseCode = "403",
+        description = "Not authorized. Possible error codes: RESOURCE_FORBIDDEN.",
+        content = @Content(
+            mediaType = "application/json",
+            schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
+        )
+    )
+    @ApiResponse(
+        responseCode = "404",
+        description = "Submission not found. Possible error codes: RESOURCE_NOT_FOUND.",
+        content = @Content(
+            mediaType = "application/json",
+            schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
+        )
+    )
+    @ApiResponse(
+        responseCode = "409",
+        description = "Concurrent update detected. Possible error codes: DATA_INVALID.",
+        content = @Content(
+            mediaType = "application/json",
+            schema = @Schema(implementation = ch.admin.bj.swiyu.core.business.common.api.ApiErrorDto.class)
+        )
+    )
+    public void resubmit(@PathVariable @Valid UUID id, @Valid @RequestBody TrustOnboardingSubmitRequestDto submission) {
+        var partnerId = validateWritePermission(id);
+        requireActiveBusinessPartnerValidator.validateIsActive(partnerId);
+        trustOnboardingService.resubmit(id, submission);
     }
 
     @SuppressWarnings("java:S1192") // ignore string literal duplication issue for auth checks

@@ -189,6 +189,8 @@ class OrderProvisioningIT {
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
+    // The legacy submit stays tested until it is removed together with its endpoint.
+    @SuppressWarnings("java:S5738")
     void trustRegistration_legacySubmitAlreadyDelivered_completesOrderWithoutSubmittingAgain(boolean preExpandWriter) {
         saveActivePartner();
         var submission = saveSubmission(TrustOnboardingSubmissionStatus.UNSUBMITTED);

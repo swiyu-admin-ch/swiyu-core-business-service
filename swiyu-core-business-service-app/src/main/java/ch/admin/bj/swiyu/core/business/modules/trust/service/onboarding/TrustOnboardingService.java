@@ -31,6 +31,7 @@ import ch.admin.bj.swiyu.core.business.modules.trust.api.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.config.TrustOnboardingSubmissionLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.*;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.publisher.DomainEventPublisher;
+import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotAResubmissionException;
 import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotSubmittableException;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.mapper.EventMapper;
 import ch.admin.bj.swiyu.core.business.modules.trust.service.mapper.TrustOnboardingMapper;
@@ -425,18 +426,35 @@ public class TrustOnboardingService {
             .map(TrustOnboardingMapper::toTrustOnboardingSubmissionListItemDto);
     }
 
+    /**
+     * Legacy: submits without checking for an order, only for the deprecated trust onboarding submit endpoint. The
+     * first submission is sent through {@link #submitForSettledOrder}, a resubmission through {@link #resubmit}.
+     *
+     * @deprecated removed together with the trust onboarding submit endpoint (EID-7408)
+     */
+    @Deprecated(since = "4.28.1", forRemoval = true)
+    @SuppressWarnings("java:S1133") // removed together with the trust onboarding submit endpoint
     @Transactional
     public void submit(UUID trustOnboardingSubmissionId, TrustOnboardingSubmitRequestDto request) {
-        var submission = trustOnboardingSubmissionDomainService.getTrustOnboardingSubmission(
-            trustOnboardingSubmissionId
-        );
+        validateAndSubmit(getSubmissionInVersion(trustOnboardingSubmissionId, request));
+    }
 
-        if (!submission.getVersion().equals(request.getVersion())) {
-            throw new OptimisticLockException(
-                "Version mismatch " + submission.getVersion() + " != " + request.getVersion()
+    /**
+     * Submits a submission again after an information request, without a new order. A submission that was never
+     * submitted is refused: its first submission is sent when its order is settled.
+     *
+     * @throws SubmissionNotAResubmissionException if the submission was never submitted
+     */
+    @Transactional
+    public void resubmit(UUID trustOnboardingSubmissionId, TrustOnboardingSubmitRequestDto request) {
+        var submission = getSubmissionInVersion(trustOnboardingSubmissionId, request);
+        if (!submission.isResubmission()) {
+            throw new SubmissionNotAResubmissionException(
+                "Trust onboarding submission '%s' was never submitted and cannot be resubmitted".formatted(
+                    trustOnboardingSubmissionId
+                )
             );
         }
-
         validateAndSubmit(submission);
     }
 
@@ -558,6 +576,21 @@ public class TrustOnboardingService {
     public void hardDeleteByPartnerId(UUID partnerId) {
         log.info("Hard deleting all TrustOnboardingSubmissions of business partner '{}'", partnerId);
         trustOnboardingSubmissionRepository.deleteByPartnerId(partnerId);
+    }
+
+    private TrustOnboardingSubmission getSubmissionInVersion(
+        UUID trustOnboardingSubmissionId,
+        TrustOnboardingSubmitRequestDto request
+    ) {
+        var submission = trustOnboardingSubmissionDomainService.getTrustOnboardingSubmission(
+            trustOnboardingSubmissionId
+        );
+        if (!submission.getVersion().equals(request.getVersion())) {
+            throw new OptimisticLockException(
+                "Version mismatch " + submission.getVersion() + " != " + request.getVersion()
+            );
+        }
+        return submission;
     }
 
     private static UUID discardDeclarationOfIntend(TrustOnboardingSubmission submission, UUID doiDocumentIdToDelete) {

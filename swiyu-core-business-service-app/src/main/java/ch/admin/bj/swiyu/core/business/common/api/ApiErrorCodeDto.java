@@ -31,6 +31,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
            | payment_receipt_not_available               | Indicates that the payment receipt is not available for the given payment.            |
            | payment_return_url_not_allowed              | Indicates that the given return URL is not in the configured allowed origins.         |
            | status_list_validation_failed               | Indicates that the status list validation failed.                                     |
+           | submission_not_a_resubmission               | Indicates that a submission that was never submitted cannot be resubmitted.           |
            | trust_onboarding_document_validation_failed | Indicates that the trust onboarding document validation failed.                       |
            | vc_schema_submission_not_found              | Indicates that the VC schema submission was not found.                                |
            | vc_type_metadata_validation_failed          | Indicates that the VC type metadata validation failed.                                |
@@ -61,6 +62,7 @@ public enum ApiErrorCodeDto {
     PAYMENT_RETURN_URL_NOT_ALLOWED("payment_return_url_not_allowed"),
     PRODUCT_NOT_AVAILABLE("product_not_available"),
     STATUS_LIST_VALIDATION_FAILED("status_list_validation_failed"),
+    SUBMISSION_NOT_A_RESUBMISSION("submission_not_a_resubmission"),
     TRUST_ONBOARDING_DOCUMENT_VALIDATION_FAILED("trust_onboarding_document_validation_failed"),
     VC_SCHEMA_SUBMISSION_NOT_FOUND("vc_schema_submission_not_found"),
     VC_TYPE_METADATA_VALIDATION_FAILED("vc_type_metadata_validation_failed"),

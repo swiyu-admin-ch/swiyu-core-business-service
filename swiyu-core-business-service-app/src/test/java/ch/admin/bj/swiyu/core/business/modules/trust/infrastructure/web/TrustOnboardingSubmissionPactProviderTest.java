@@ -16,6 +16,9 @@ import ch.admin.bit.jeap.security.test.resource.configuration.JeapOAuth2Integrat
 import ch.admin.bj.swiyu.core.business.modules.management.domain.BusinessPartnerRepository;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionRepository;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.ServerSocket;
 import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -28,10 +31,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 @ActiveProfiles("test")
 @SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT // port defined in application-test.yml
+    webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT // port chosen dynamically below
 )
 @WithAllTestContainerInitializers
 @Import({ JeapOAuth2IntegrationTestResourceConfiguration.class })
@@ -43,6 +48,17 @@ import org.springframework.test.context.ActiveProfiles;
 @IgnoreNoPactsToVerify
 @Slf4j
 class TrustOnboardingSubmissionPactProviderTest {
+
+    /**
+     * Picked before the Spring context starts so that the {@code jwk-set-uri} placeholder in
+     * application-test.yml resolves to the mock JWKS endpoint on the same ephemeral port.
+     */
+    private static final int SERVER_PORT = findFreePort();
+
+    @DynamicPropertySource
+    static void serverPort(DynamicPropertyRegistry registry) {
+        registry.add("server.port", () -> SERVER_PORT);
+    }
 
     @LocalServerPort
     int port;
@@ -85,6 +101,14 @@ class TrustOnboardingSubmissionPactProviderTest {
         }
         if (submissionRepository.findById(trustOnboardingSubmissionId).isEmpty()) {
             submissionRepository.save(trustOnboardingSubmission(trustOnboardingSubmissionId, partnerId, SUBMITTED));
+        }
+    }
+
+    private static int findFreePort() {
+        try (var socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not determine a free port for the test server", e);
         }
     }
 }

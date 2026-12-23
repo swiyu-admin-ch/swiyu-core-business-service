@@ -50,7 +50,7 @@ class EmailSendServiceTest {
         """;
 
     @RegisterExtension
-    static final GreenMailExtension GREEN_MAIL = new GreenMailExtension(ServerSetupTest.SMTP);
+    static final GreenMailExtension GREEN_MAIL = new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort());
 
     private EmailSendService serviceSendingTo(int port) {
         var sender = new JavaMailSenderImpl();

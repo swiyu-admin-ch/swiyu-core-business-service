@@ -65,6 +65,7 @@ public class RestExceptionMapper {
             case PAYMENT_RETURN_URL_NOT_ALLOWED -> ApiErrorCodeDto.PAYMENT_RETURN_URL_NOT_ALLOWED;
             case PRODUCT_NOT_AVAILABLE -> ApiErrorCodeDto.PRODUCT_NOT_AVAILABLE;
             case STATUS_LIST_VALIDATION_FAILED -> ApiErrorCodeDto.STATUS_LIST_VALIDATION_FAILED;
+            case SUBMISSION_NOT_A_RESUBMISSION -> ApiErrorCodeDto.SUBMISSION_NOT_A_RESUBMISSION;
             // Currently raised by background order provisioning. DATA_INVALID is a fallback if it reaches HTTP.
             case SUBMISSION_NOT_SUBMITTABLE -> ApiErrorCodeDto.DATA_INVALID;
             case TRUST_ONBOARDING_DOCUMENT_VALIDATION_FAILED -> ApiErrorCodeDto.TRUST_ONBOARDING_DOCUMENT_VALIDATION_FAILED;

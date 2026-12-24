@@ -93,6 +93,20 @@ public class Order {
         this.paid = true;
     }
 
+    /**
+     * Expires an unpaid order together with its timed-out trust submission. A payment that arrives later is not
+     * delivered.
+     */
+    public void markAsExpired() {
+        if (this.status != OrderStatus.PAYMENT_REQUIRED) {
+            throw new IllegalStateException(
+                "Order '%s' cannot expire because its status is %s.".formatted(this.id, this.status)
+            );
+        }
+        this.status = OrderStatus.EXPIRED;
+        this.expiredAt = Instant.now();
+    }
+
     /** Records that all effects of the settled order are done. */
     public void markAsProvisioned() {
         this.provisionedAt = Instant.now();

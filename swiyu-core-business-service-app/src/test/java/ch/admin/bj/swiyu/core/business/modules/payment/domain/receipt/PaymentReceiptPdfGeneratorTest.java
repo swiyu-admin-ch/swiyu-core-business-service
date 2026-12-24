@@ -44,7 +44,8 @@ class PaymentReceiptPdfGeneratorTest {
         var text = extractText(output.toByteArray());
         assertThat(text).contains(
             "Zahlungsbeleg",
-            "swiyu Basisregister",
+            // the item description as given, untranslated
+            "swiyu Base Registry",
             "Acme GmbH",
             "Musterstrasse 12",
             "150.00",
@@ -53,6 +54,21 @@ class PaymentReceiptPdfGeneratorTest {
             "J. Doe",
             "P-A3F8B2C1"
         );
+    }
+
+    @Test
+    void generatePdf_german_labelsThePayingPartnerAsPayerAndTheOfficeAsPayee() throws Exception {
+        // GIVEN
+        var data = createSampleData(Locale.GERMAN);
+
+        // WHEN
+        var output = new ByteArrayOutputStream();
+        generator.generatePdf(data, Locale.GERMAN, output);
+
+        // THEN the partner block says payer, only the office block says payee
+        var text = extractText(output.toByteArray());
+        assertThat(text).contains("Zahlende Partei");
+        assertThat(text.split("Zahlungsempfänger", -1)).hasSize(2);
     }
 
     @Test
@@ -116,8 +132,7 @@ class PaymentReceiptPdfGeneratorTest {
 
     private PaymentReceiptData createSampleData(Locale locale, String holdername, String transactionId) {
         var item = new PaymentReceiptData.Item(
-            "swiyu Base Registration",
-            "eportal_global_product.BR_name.localized",
+            "swiyu Base Registry",
             1,
             new BigDecimal("150.00"),
             new BigDecimal("150.00")

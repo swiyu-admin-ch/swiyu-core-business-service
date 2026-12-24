@@ -28,8 +28,9 @@ app:
     reply-to: test-registries@swiyu.admin.ch
     subject-prefix: "[LOCAL] "
     service-portal:
-      base-url: https://portal.trust-infra.swiyu.admin.ch
-      partner-template-url: "https://portal.trust-infra.swiyu.admin.ch/ui/business-partners/{0}"
+      # the locally running swiyu-ecosystem-portal-scs (port 8080)
+      base-url: http://localhost:8080
+      partner-template-url: "http://localhost:8080/ui/business-partners/{0}"
   jobs:
     # Locally the demo data must not make the developer wait five minutes for its effect.
     demo-data-import:

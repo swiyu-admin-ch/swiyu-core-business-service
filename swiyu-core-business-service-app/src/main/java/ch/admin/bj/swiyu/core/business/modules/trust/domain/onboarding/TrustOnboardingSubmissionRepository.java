@@ -9,7 +9,6 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.querydsl.QuerydslPredicateExecutor;
 import org.springframework.data.repository.query.Param;
@@ -22,11 +21,11 @@ public interface TrustOnboardingSubmissionRepository
         List<TrustOnboardingSubmissionStatus> statuses
     );
 
-    @Modifying
-    @Query(
-        "UPDATE TrustOnboardingSubmission e SET e.status = 'UNSUBMITTED_TIMEOUT' WHERE e.status = 'UNSUBMITTED' AND e.initiatedAt <= :maxAgeTimestamp"
-    )
-    int updateStatusToTimeout(@Param("maxAgeTimestamp") Instant maxAgeTimestamp);
+    /** The unsubmitted submissions initiated at or before the given time, which time out. */
+    List<TrustOnboardingSubmission> findAllByStatusAndInitiatedAtLessThanEqual(
+        TrustOnboardingSubmissionStatus status,
+        Instant maxAgeTimestamp
+    );
 
     /**
      * Submissions still waiting for review that were submitted before the cutoff.

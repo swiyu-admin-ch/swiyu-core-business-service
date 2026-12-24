@@ -30,11 +30,5 @@ public record PaymentReceiptData(
     /**
      * Individual line item on the receipt.
      */
-    public record Item(
-        String description,
-        String descriptionKey,
-        int quantity,
-        BigDecimal unitAmount,
-        BigDecimal totalAmount
-    ) {}
+    public record Item(String description, int quantity, BigDecimal unitAmount, BigDecimal totalAmount) {}
 }

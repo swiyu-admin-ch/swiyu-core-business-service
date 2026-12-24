@@ -102,7 +102,7 @@
 <table class="address-block">
     <tr>
         <td class="recipient-cell">
-            <div class="bold" th:text="${msg_receipt_recipient_headline}">Zahlungsempfänger</div>
+            <div class="bold" th:text="${msg_receipt_payer_headline}">Zahlende Partei</div>
             <div th:text="${receipt.businessPartnerName}">Tourismusverband Ostschweiz</div>
             <div class="pre-line" th:text="${receipt.businessPartnerAddress}">Seetalstrasse 24
                 8600 Rothrist
@@ -168,8 +168,8 @@
     </tr>
     </thead>
     <tbody>
-    <tr th:each="item, iterStat : ${receipt.items}">
-        <td th:text="${item.quantity > 1} ? ${item.quantity} + ' × ' + ${__${'msg_itemDesc_' + iterStat.index}__} : ${__${'msg_itemDesc_' + iterStat.index}__}">swiyu Basisregister</td>
+    <tr th:each="item : ${receipt.items}">
+        <td th:text="${item.quantity > 1} ? ${item.quantity} + ' × ' + ${item.description} : ${item.description}">swiyu Base Registry</td>
         <td class="text-right" th:text="${#numbers.formatDecimal(item.totalAmount, 1, 2, 'POINT')}">500.00</td>
     </tr>
     <tr class="total-row">

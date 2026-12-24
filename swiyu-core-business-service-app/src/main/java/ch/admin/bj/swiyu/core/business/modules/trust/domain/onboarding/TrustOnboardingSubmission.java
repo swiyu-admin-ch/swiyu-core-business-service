@@ -356,7 +356,7 @@ public class TrustOnboardingSubmission {
         this.initiatedAt = initiatedAt;
     }
 
-    @VisibleForTesting
+    /** Marks a submission that was never submitted within its time limit as timed out. */
     public void markAsExpired() {
         this.status = TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT;
     }

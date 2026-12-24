@@ -15,6 +15,7 @@ import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerDto
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentProductCatalog;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptData;
@@ -22,21 +23,23 @@ import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentRec
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.MessageSource;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentReceiptPdfServiceTest {
-
-    private static final String PRODUCT_NAME_KEY = "eportal_global_product.BR_name.localized";
 
     @Mock
     PaymentRepository paymentRepository;
@@ -48,7 +51,7 @@ class PaymentReceiptPdfServiceTest {
     PaymentReceiptPdfGenerator pdfGenerator;
 
     @Mock
-    MessageSource receiptMessageSource;
+    PaymentProductCatalog paymentProductCatalog;
 
     @InjectMocks
     PaymentReceiptPdfService service;
@@ -69,9 +72,7 @@ class PaymentReceiptPdfServiceTest {
             Optional.of(payment)
         );
         when(businessPartnerService.getBusinessPartner(businessPartnerId)).thenReturn(businessPartner);
-        when(receiptMessageSource.getMessage(PRODUCT_NAME_KEY, null, PRODUCT_NAME_KEY, locale)).thenReturn(
-            "swiyu Base Registry"
-        );
+        when(paymentProductCatalog.descriptionFor(ProductType.BASE_REGISTRATION)).thenReturn("swiyu Base Registry");
         doAnswer(invocation -> {
             OutputStream outputStream = invocation.getArgument(2);
             outputStream.write(expectedPdf);
@@ -186,9 +187,7 @@ class PaymentReceiptPdfServiceTest {
             Optional.of(payment)
         );
         when(businessPartnerService.getBusinessPartner(businessPartnerId)).thenReturn(businessPartner);
-        when(receiptMessageSource.getMessage(PRODUCT_NAME_KEY, null, PRODUCT_NAME_KEY, locale)).thenReturn(
-            "swiyu Basisregister"
-        );
+        when(paymentProductCatalog.descriptionFor(ProductType.BASE_REGISTRATION)).thenReturn("swiyu Base Registry");
         doAnswer(invocation -> {
             OutputStream outputStream = invocation.getArgument(2);
             outputStream.write(expectedPdf);
@@ -222,9 +221,7 @@ class PaymentReceiptPdfServiceTest {
             Optional.of(payment)
         );
         when(businessPartnerService.getBusinessPartner(businessPartnerId)).thenReturn(businessPartner);
-        when(receiptMessageSource.getMessage(PRODUCT_NAME_KEY, null, PRODUCT_NAME_KEY, englishLocale)).thenReturn(
-            "swiyu Base Registry"
-        );
+        when(paymentProductCatalog.descriptionFor(ProductType.BASE_REGISTRATION)).thenReturn("swiyu Base Registry");
         doAnswer(invocation -> null)
             .when(pdfGenerator)
             .generatePdf(any(PaymentReceiptData.class), eq(englishLocale), any(OutputStream.class));
@@ -237,6 +234,38 @@ class PaymentReceiptPdfServiceTest {
         verify(pdfGenerator).generatePdf(captor.capture(), eq(englishLocale), any(OutputStream.class));
         assertThat(captor.getValue().locale()).isEqualTo(englishLocale);
         assertThat(captor.getValue().businessPartnerName()).isEqualTo("English Ltd");
+    }
+
+    /** Every product is named with its catalog description, the same in every receipt language. */
+    @ParameterizedTest
+    @MethodSource("productsInEveryReceiptLanguage")
+    void generateReceipt_everyProduct_showsItsCatalogDescriptionUntranslated(ProductType product, Language language) {
+        // GIVEN a succeeded payment for the product and its description in the product catalog
+        var paymentId = UUID.randomUUID();
+        var businessPartnerId = UUID.randomUUID();
+        when(paymentRepository.findByIdAndBusinessPartnerId(paymentId, businessPartnerId)).thenReturn(
+            Optional.of(createPayment(paymentId, businessPartnerId, PaymentStatus.SUCCEEDED, product))
+        );
+        when(businessPartnerService.getBusinessPartner(businessPartnerId)).thenReturn(
+            createBusinessPartnerDto(businessPartnerId)
+        );
+        when(paymentProductCatalog.descriptionFor(product)).thenReturn("swiyu Product " + product);
+
+        // WHEN
+        service.generateReceipt(paymentId, businessPartnerId, language, new ByteArrayOutputStream());
+
+        // THEN the item shows the catalog description as it is
+        var captor = ArgumentCaptor.forClass(PaymentReceiptData.class);
+        verify(pdfGenerator).generatePdf(captor.capture(), any(), any(OutputStream.class));
+        assertThat(captor.getValue().items().getFirst().description()).isEqualTo("swiyu Product " + product);
+    }
+
+    static Stream<Arguments> productsInEveryReceiptLanguage() {
+        return Arrays.stream(ProductType.values()).flatMap(product ->
+            Stream.of(Language.DE, Language.FR, Language.IT, Language.EN).map(language ->
+                Arguments.of(product, language)
+            )
+        );
     }
 
     private Payment createPayment(UUID paymentId, UUID businessPartnerId, PaymentStatus status) {

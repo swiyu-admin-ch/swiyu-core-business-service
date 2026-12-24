@@ -9,6 +9,8 @@ import static ch.admin.bj.swiyu.core.business.common.saferpay.client.model.Safer
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.model.*;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -16,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
  * only reachable with the mTLS client certificate and from a whitelisted source IP, which a developer
  * machine and the build pipeline do not have. The mock allows to start the application and to use the
  * payment endpoint there anyway. Stages with certificate and network access run with the mock disabled.
+ *
+ * <p>Like Saferpay, the mock reports the amount the payment was initialized with, so a local payment succeeds with
+ * the configured prices. A token it does not know, e.g. after a restart, is reported with {@link #UNKNOWN_AMOUNT}.
  */
 @Slf4j
 public class MockSaferpayClient implements SaferpayClient {
@@ -24,6 +29,11 @@ public class MockSaferpayClient implements SaferpayClient {
     private static final String MOCK_ACQUIRER = "Mock Acquirer";
     private static final String CURRENCY = "CHF";
 
+    /** Reported for a token the mock did not initialize, e.g. after a restart. */
+    static final long UNKNOWN_AMOUNT = 50_000;
+
+    private final Map<String, SaferpayAmount> amountsByToken = new ConcurrentHashMap<>();
+
     public MockSaferpayClient() {
         log.info("Running with mocked saferpay client");
     }
@@ -31,8 +41,10 @@ public class MockSaferpayClient implements SaferpayClient {
     @Override
     public SaferpayInitializeResult initialize(SaferpayInitializePaymentCommand command) {
         log.debug("Mocking invocation of Saferpay PaymentPage/Initialize for orderId {}", command.orderId());
+        var token = "mock-token-" + command.orderId();
+        amountsByToken.put(token, new SaferpayAmount(command.amountValue(), command.currency()));
         return new SaferpayInitializeResult(
-            "mock-token-" + command.orderId(),
+            token,
             "https://mock.saferpay.local/redirect/" + command.orderId(),
             Instant.now().plus(Duration.ofMinutes(30))
         );
@@ -45,7 +57,7 @@ public class MockSaferpayClient implements SaferpayClient {
             "mock-txn-" + command.token(),
             "AUTHORIZED",
             TRANSACTION_TYPE,
-            new SaferpayAmount(50_000, CURRENCY),
+            amountsByToken.getOrDefault(command.token(), new SaferpayAmount(UNKNOWN_AMOUNT, CURRENCY)),
             CURRENCY,
             Instant.now(),
             command.token(),

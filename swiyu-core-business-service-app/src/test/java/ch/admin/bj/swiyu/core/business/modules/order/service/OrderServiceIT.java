@@ -12,8 +12,11 @@ import static org.mockito.Mockito.verify;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bit.jeap.security.test.WithJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.common.api.ProductTypeDto;
+import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ValidationException;
+import ch.admin.bj.swiyu.core.business.modules.documents.domain.PartnerDocumentType;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.OrderStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.order.api.PaymentNotRequiredReasonDto;
@@ -22,14 +25,18 @@ import ch.admin.bj.swiyu.core.business.modules.order.api.ProductNotAvailabilityR
 import ch.admin.bj.swiyu.core.business.modules.order.domain.Order;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.ProductNotAvailableException;
 import ch.admin.bj.swiyu.core.business.modules.order.exceptions.TrustSubmissionVersionConflictException;
+import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.ProofOfPossession;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmission;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionStatus;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.onboarding.TrustOnboardingSubmissionType;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.PartnerDocumentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.TrustOnboardingSubmissionTestData;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import ch.admin.bj.swiyu.messagetype.ti.TiOrderSettledEvent;
+import java.net.MalformedURLException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -257,6 +264,32 @@ class OrderServiceIT {
     }
 
     @Test
+    void placeOrder_incompleteSubmission_isRefusedBeforeAnythingIsOrdered() {
+        var submission = saveIncompleteSubmission(businessPartnerId, TrustOnboardingSubmissionType.REGISTRATION);
+        var request = trustOrder(submission.getId(), submission.getVersion());
+
+        assertThatThrownBy(() -> orderService.placeOrder(businessPartnerId, request))
+            .isInstanceOf(ValidationException.class)
+            .hasMessageContaining("declarationOfIntent");
+        assertThat(repos.order.findAll()).isEmpty();
+    }
+
+    @Test
+    void initiateOrderPayment_incompleteSubmission_isRefusedBeforeSaferpayIsCalled() throws MalformedURLException {
+        var submission = saveIncompleteSubmission(businessPartnerId, TrustOnboardingSubmissionType.REGISTRATION);
+        var order = repos.order.saveAndFlush(
+            new Order(UUID.randomUUID(), businessPartnerId, ProductType.TRUST_REGISTRATION, submission.getId())
+        );
+        var orderId = order.getId();
+        var returnUrl = URI.create("https://portal.example/return").toURL();
+
+        assertThatThrownBy(() -> orderService.initiateOrderPayment(businessPartnerId, orderId, returnUrl)).isInstanceOf(
+            ValidationException.class
+        );
+        assertThat(repos.payment.findAll()).isEmpty();
+    }
+
+    @Test
     void placeOrder_submissionOfAnotherPartner_isNotFound() {
         var submission = saveSubmission(governmentalPartnerId, TrustOnboardingSubmissionType.REGISTRATION);
         var request = trustOrder(submission.getId(), submission.getVersion());
@@ -316,7 +349,25 @@ class OrderServiceIT {
             .containsExactly(paymentRequired.id());
     }
 
+    /** A complete submission: it has a declaration of intent and valid proofs, so it could be submitted. */
     private TrustOnboardingSubmission saveSubmission(UUID partnerId, TrustOnboardingSubmissionType type) {
+        var submission = saveIncompleteSubmission(partnerId, type);
+        var document = repos.partnerDocuments.saveAndFlush(
+            PartnerDocumentTestData.partnerDocumemt(
+                partnerId,
+                PartnerDocumentType.TRUST_ONBOARDING_DECLARATION_OF_INTENT,
+                submission.getId()
+            )
+        );
+        submission.updateDeclarationOfIntent(TrustOnboardingSubmissionTestData.declarationOfIntent(document.getId()));
+        submission.submitProofOfPossessions(
+            submission.getProofOfPossessions().stream().map(ProofOfPossession::toValid).toList()
+        );
+        return repos.trustOnboardingSubmission.saveAndFlush(submission);
+    }
+
+    /** A submission without a declaration of intent and with unproven DIDs: it cannot be submitted. */
+    private TrustOnboardingSubmission saveIncompleteSubmission(UUID partnerId, TrustOnboardingSubmissionType type) {
         return repos.trustOnboardingSubmission.saveAndFlush(
             TrustOnboardingSubmissionTestData.trustOnboardingSubmission(UUID.randomUUID(), partnerId, type)
         );

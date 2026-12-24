@@ -18,7 +18,7 @@ public class DemoPaymentData {
     public static final String FALLBACK_RETURN_ORIGIN = "http://localhost:8200";
 
     public static final List<DemoPayment> PAYMENTS = List.of(
-        // default BP: a failed first attempt followed by a successful one
+        // every demo order was paid, some after a failed first attempt
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f01"),
             DemoOrderData.TRUST_ONBOARDING_RE_VERIFICATION,
@@ -44,8 +44,15 @@ public class DemoPaymentData {
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f04"),
             DemoOrderData.WANTS_TO_BE_TRUSTED,
             "P-DE000004",
-            DemoPayment.DemoPaymentStatus.PENDING,
+            DemoPayment.DemoPaymentStatus.FAILED,
             null
+        ),
+        new DemoPayment(
+            UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f06"),
+            DemoOrderData.WANTS_TO_BE_TRUSTED,
+            "P-DE000006",
+            DemoPayment.DemoPaymentStatus.SUCCEEDED,
+            Instant.now().minus(10, ChronoUnit.DAYS)
         ),
         new DemoPayment(
             UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f05"),
@@ -53,6 +60,13 @@ public class DemoPaymentData {
             "P-DE000005",
             DemoPayment.DemoPaymentStatus.FAILED,
             null
+        ),
+        new DemoPayment(
+            UUID.fromString("5d0c6a1e-3f7b-4c2a-9e8d-1b2c3d4e5f07"),
+            DemoOrderData.BASE_ONBOARDING_ONLY,
+            "P-DE000007",
+            DemoPayment.DemoPaymentStatus.SUCCEEDED,
+            Instant.now().minus(5, ChronoUnit.DAYS)
         )
     );
 
@@ -76,7 +90,6 @@ public class DemoPaymentData {
         }
 
         public enum DemoPaymentStatus {
-            PENDING,
             FAILED,
             SUCCEEDED,
         }

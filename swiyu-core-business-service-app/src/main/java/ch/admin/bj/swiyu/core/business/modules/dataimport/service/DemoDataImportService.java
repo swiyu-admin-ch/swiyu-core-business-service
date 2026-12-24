@@ -40,7 +40,6 @@ import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnb
 import ch.admin.bj.swiyu.registry.identifier.domain.DatastoreStatus;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntity;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -61,8 +60,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 @RequiredArgsConstructor
 @Slf4j
 public class DemoDataImportService {
-
-    private static final Duration DEMO_SESSION_VALIDITY = Duration.ofDays(365);
 
     private final BusinessPartnerRepository businessEntityRepository;
     private final BusinessPartnerIdentityService businessPartnerIdentityService;
@@ -298,21 +295,16 @@ public class DemoDataImportService {
             Amount.chf(paymentProductCatalog.priceFor(ProductType.BASE_REGISTRATION)),
             DemoPaymentData.returnUrl(returnOrigin, demoPayment.id())
         );
-        switch (demoPayment.status()) {
-            case FAILED -> payment.markAsFailed();
-            case SUCCEEDED -> payment.markAsSucceeded(
+        if (demoPayment.status() == DemoPaymentData.DemoPayment.DemoPaymentStatus.SUCCEEDED) {
+            payment.markAsSucceeded(
                 "DEMO-TX-" + demoPayment.id(), // demo transaction ID
                 demoPayment.payedAt(),
                 "DEMO", // demo payment method
                 "Demo Cardholder", // demo holder name
                 true // demo liability shift
             );
-            // a session far in the future keeps the reconciliation job away, so the demo payment stays PENDING
-            case PENDING -> payment.applySaferpayInitialization(
-                "DEMO-TOKEN-" + demoPayment.id(),
-                Instant.now().plus(DEMO_SESSION_VALIDITY),
-                null
-            );
+        } else {
+            payment.markAsFailed();
         }
         paymentRepository.saveAndFlush(payment);
     }

@@ -42,7 +42,7 @@ public class PaymentReceiptPdfGenerator {
         context.setVariable("locale", locale);
 
         // Add translated messages as context variables
-        addTranslatedMessages(context, data, locale);
+        addTranslatedMessages(context, locale);
 
         // Render HTML from template
         String html;
@@ -62,7 +62,7 @@ public class PaymentReceiptPdfGenerator {
      * The receipt engine is a plain Thymeleaf {@link TemplateEngine} without Spring's MessageSource integration,
      * so the template cannot use the {@code #{...}} message syntax.
      */
-    private void addTranslatedMessages(Context context, PaymentReceiptData data, Locale locale) {
+    private void addTranslatedMessages(Context context, Locale locale) {
         // Letterhead
         context.setVariable(
             "msg_receipt_letterhead_overline",
@@ -72,6 +72,9 @@ public class PaymentReceiptPdfGenerator {
             "msg_receipt_letterhead_headline",
             getMessage("eportal_payment.receipt.letterhead.headline", locale)
         );
+
+        // Payer: the business partner the receipt is addressed to
+        context.setVariable("msg_receipt_payer_headline", getMessage("eportal_payment.receipt.payer.headline", locale));
 
         // Recipient / Payee
         context.setVariable(
@@ -148,16 +151,6 @@ public class PaymentReceiptPdfGenerator {
             "msg_receipt_overview_sum_label",
             getMessage("eportal_payment.receipt.overview.sum", locale)
         );
-
-        // Per-item description translations (msg_itemDesc_0, msg_itemDesc_1, ...)
-        if (data.items() != null) {
-            for (var i = 0; i < data.items().size(); i++) {
-                var item = data.items().get(i);
-                if (item.descriptionKey() != null) {
-                    context.setVariable("msg_itemDesc_" + i, getMessage(item.descriptionKey(), locale));
-                }
-            }
-        }
     }
 
     private String getMessage(String key, Locale locale) {

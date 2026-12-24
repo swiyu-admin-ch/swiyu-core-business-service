@@ -6,7 +6,9 @@ import java.util.UUID;
 import lombok.experimental.UtilityClass;
 
 /**
- * Demo orders, one base registration order for each demo business partner with demo payments. Kept apart from
+ * Demo orders, one base registration order for each demo business partner with demo payments. All demo partners are
+ * already provisioned, so each order is settled; an open order would ask the partner to pay for a delivery that can
+ * no longer happen. Kept apart from
  * DemoData because DemoData has to stay in sync with TMS, which knows no orders.
  */
 @UtilityClass
@@ -28,13 +30,13 @@ public class DemoOrderData {
     public static final DemoOrder WANTS_TO_BE_TRUSTED = new DemoOrder(
         UUID.fromString("7a1e4c2b-9d3f-4e8a-b6c5-2f0e1d3c4b03"),
         DemoData.DemoCase.BP_WANTS_TO_BE_TRUSTED.bp.id(),
-        false
+        true
     );
 
     public static final DemoOrder BASE_ONBOARDING_ONLY = new DemoOrder(
         UUID.fromString("7a1e4c2b-9d3f-4e8a-b6c5-2f0e1d3c4b04"),
         DemoData.DemoCase.BUSINESS_BP_BASE_ONBOARDING_ONLY.bp.id(),
-        false
+        true
     );
 
     public static final List<DemoOrder> ORDERS = List.of(

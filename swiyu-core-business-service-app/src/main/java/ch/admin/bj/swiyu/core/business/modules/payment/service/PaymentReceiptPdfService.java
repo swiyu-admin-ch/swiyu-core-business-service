@@ -2,13 +2,13 @@ package ch.admin.bj.swiyu.core.business.modules.payment.service;
 
 import ch.admin.bj.swiyu.core.business.common.api.AddressDto;
 import ch.admin.bj.swiyu.core.business.common.domain.Language;
-import ch.admin.bj.swiyu.core.business.common.domain.ProductType;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.service.LocalizedMapUtil;
 import ch.admin.bj.swiyu.core.business.modules.management.api.BusinessPartnerDto;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentReceiptPdfDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
+import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentProductCatalog;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentRepository;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentStatus;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.receipt.PaymentReceiptData;
@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +43,7 @@ public class PaymentReceiptPdfService {
     private final PaymentRepository paymentRepository;
     private final BusinessPartnerService businessPartnerService;
     private final PaymentReceiptPdfGenerator pdfGenerator;
-    private final MessageSource receiptMessageSource;
+    private final PaymentProductCatalog paymentProductCatalog;
 
     private static ResourceNotFoundException paymentNotFound(UUID paymentId) {
         return new ResourceNotFoundException("No payment found with id " + paymentId);
@@ -122,7 +121,7 @@ public class PaymentReceiptPdfService {
         Language language
     ) {
         // Build items list
-        List<PaymentReceiptData.Item> items = buildItems(payment, locale);
+        List<PaymentReceiptData.Item> items = buildItems(payment);
 
         // Calculate totals - Amount stores value in minor units (rappen), convert to BigDecimal
         BigDecimal totalAmount = BigDecimal.valueOf(payment.getAmount().getValue()).scaleByPowerOfTen(-2);
@@ -157,33 +156,19 @@ public class PaymentReceiptPdfService {
     /**
      * Builds the receipt items list based on the payment product.
      * For now, there's a single item per payment (the product purchased).
-     * All products are VAT-free.
+     * All products are VAT-free. The product is named with its description from the product catalog, as sent to
+     * Saferpay, in every language: it is not translated.
      */
-    private List<PaymentReceiptData.Item> buildItems(Payment payment, Locale locale) {
+    private List<PaymentReceiptData.Item> buildItems(Payment payment) {
         List<PaymentReceiptData.Item> items = new ArrayList<>();
 
-        ProductType product = payment.getProduct();
-        String descriptionKey = getProductDescriptionKey(product);
-        String description = receiptMessageSource.getMessage(descriptionKey, null, descriptionKey, locale);
+        String description = paymentProductCatalog.descriptionFor(payment.getProduct());
         // Amount stores value in minor units (rappen), convert to BigDecimal
         BigDecimal totalAmount = BigDecimal.valueOf(payment.getAmount().getValue()).scaleByPowerOfTen(-2);
 
-        items.add(new PaymentReceiptData.Item(description, descriptionKey, 1, totalAmount, totalAmount));
+        items.add(new PaymentReceiptData.Item(description, 1, totalAmount, totalAmount));
 
         return items;
-    }
-
-    /**
-     * Gets the translation key for the product description.
-     */
-    private String getProductDescriptionKey(ProductType product) {
-        return switch (product) {
-            case BASE_REGISTRATION -> "eportal_global_product.BR_name.localized";
-            // Future products:
-            // NOSONAR case TRUST_REGISTRATION -> "eportal_global_product.TR_name.localized";
-            // NOSONAR case DID -> "eportal_global_product.DID_name";
-            default -> "eportal_global_product." + product.name() + "_name.localized";
-        };
     }
 
     /**

@@ -158,17 +158,28 @@ public class RestExceptionHandler extends ResponseEntityExceptionHandler {
         log.error("Detected unauthorized file access.", e);
     }
 
+    /**
+     * A failing external system is a technical error of this service, whatever status the
+     * external system answered with. Its status is therefore never passed on to the caller
+     * (an upstream 401 would read as "the caller is not authenticated"): an unreachable
+     * system is reported as 503, every other failure as 502, and both are logged as errors.
+     */
     @ExceptionHandler(ExternalSystemException.class)
     public ResponseEntity<String> handleExternalSystemException(
         final ExternalSystemException e,
         HttpServletRequest request
     ) {
-        if (e.getHttpStatusCode().is4xxClientError()) {
-            log.info("Unhandled exception occurred for URL {}", request.getRequestURL(), e);
-        } else {
-            log.error("Unhandled exception occurred for URL {}", request.getRequestURL(), e);
-        }
-        return ResponseEntity.status(e.getHttpStatusCode()).body(e.getMessage());
+        log.error(
+            "External system {} failed with status {} for URL {}",
+            e.getExternalSystem(),
+            e.getHttpStatusCode().value(),
+            request.getRequestURL(),
+            e
+        );
+        var status = HttpStatus.SERVICE_UNAVAILABLE.isSameCodeAs(e.getHttpStatusCode())
+            ? HttpStatus.SERVICE_UNAVAILABLE
+            : HttpStatus.BAD_GATEWAY;
+        return ResponseEntity.status(status).body(e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

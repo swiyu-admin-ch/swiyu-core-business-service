@@ -169,7 +169,7 @@ class OrderInternalControllerIT {
             .perform(
                 post(paymentPath(ENTITY_B_S, order.getId()), "{\"returnUrl\":\"https://portal.example.local/return\"}")
             )
-            .andExpect(status().isConflict());
+            .andExpect(status().isBadRequest());
         verifyNoInteractions(saferpayClient);
     }
 

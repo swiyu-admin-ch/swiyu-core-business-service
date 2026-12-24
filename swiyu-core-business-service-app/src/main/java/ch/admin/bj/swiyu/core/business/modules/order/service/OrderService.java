@@ -31,13 +31,18 @@ import ch.admin.bj.swiyu.core.business.modules.trust.exceptions.SubmissionNotSub
 import ch.admin.bj.swiyu.core.business.modules.trust.service.onboarding.TrustOnboardingService;
 import com.querydsl.core.BooleanBuilder;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.core.LockAssert;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
@@ -52,6 +57,7 @@ public class OrderService {
     private final OrderEventPublisher orderEventPublisher;
     private final FunctionalityProperties functionalityProperties;
     private final PaymentService paymentService;
+    private final PlatformTransactionManager transactionManager;
 
     @Transactional(readOnly = true)
     public ProductOfferDto getProductOffer(UUID businessPartnerId, ProductTypeDto productType, UUID submissionId) {
@@ -90,6 +96,10 @@ public class OrderService {
                     offer.availability().notAvailableReason()
                 )
             );
+        }
+        // A trust submission is sent after the payment, so the partner must not pay for an incomplete one.
+        if (submission != null) {
+            trustOnboardingService.validateCanBeSubmitted(submission.id());
         }
 
         var order = new Order(
@@ -132,14 +142,9 @@ public class OrderService {
                 "Order '%s' cannot be paid because its status is %s.".formatted(orderId, order.getStatus())
             );
         }
-        // The timeout job sets this status, as for the product offer.
-        if (
-            order.getProductType() == ProductType.TRUST_REGISTRATION &&
-            trustOnboardingService.getTrustOnboardingSubmission(order.getTrustOnboardingSubmissionId()).timedOut()
-        ) {
-            throw new ProductNotAvailableException(
-                "Order '%s' cannot be paid because its trust submission timed out.".formatted(orderId)
-            );
+        // As when ordering: the partner must not pay for a submission that timed out or cannot be submitted.
+        if (order.getTrustOnboardingSubmissionId() != null) {
+            trustOnboardingService.validateCanBeSubmitted(order.getTrustOnboardingSubmissionId());
         }
         return paymentService.initiateOrderPayment(businessPartnerId, orderId, order.getProductType(), returnUrl);
     }
@@ -248,6 +253,48 @@ public class OrderService {
         log.info("Payment '{}' settled order '{}'", paymentId, order.getId());
     }
 
+    /**
+     * Expires the unpaid trust registration orders of the given timed-out submissions, so a late payment is not
+     * delivered. Paid orders and additional DID orders never expire. Each order is expired in its own transaction, so
+     * one failing order does not hold back the others; the version check makes a payment settled at the same time win
+     * or fail cleanly. An order that failed to expire stays unpaid, and its payment and settlement are still refused
+     * because its submission timed out.
+     *
+     * @return the number of expired orders
+     */
+    public int expireOrdersBySubmissionIds(Collection<UUID> timedOutSubmissionIds) {
+        // To assert that the lock is held (prevents misconfiguration errors)
+        LockAssert.assertLocked();
+
+        if (timedOutSubmissionIds.isEmpty()) {
+            return 0;
+        }
+        var order = QOrder.order;
+        var orderIds = new ArrayList<UUID>();
+        orderRepository
+            .findAll(
+                order.status
+                    .eq(OrderStatus.PAYMENT_REQUIRED)
+                    .and(order.productType.eq(ProductType.TRUST_REGISTRATION))
+                    .and(order.trustOnboardingSubmissionId.in(timedOutSubmissionIds))
+            )
+            .forEach(expiring -> orderIds.add(expiring.getId()));
+
+        var transactionTemplate = new TransactionTemplate(transactionManager);
+        var expired = 0;
+        for (var orderId : orderIds) {
+            try {
+                if (Boolean.TRUE.equals(transactionTemplate.execute(status -> expireUnpaidOrder(orderId)))) {
+                    expired++;
+                }
+            } catch (RuntimeException e) {
+                log.error("Order '{}' could not be expired with its timed-out trust submission", orderId, e);
+            }
+        }
+        log.info("{} orders expired with their timed-out trust submission.", expired);
+        return expired;
+    }
+
     @Transactional
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);
@@ -259,6 +306,17 @@ public class OrderService {
             .findById(orderId)
             .filter(order -> order.getBusinessPartnerId().equals(businessPartnerId))
             .orElseThrow(() -> new ResourceNotFoundException("No order found with id " + orderId));
+    }
+
+    /** Expires the order if it still waits for its payment; read again, as it may have been paid in the meantime. */
+    private boolean expireUnpaidOrder(UUID orderId) {
+        var order = orderRepository.findById(orderId).orElse(null);
+        if (order == null || order.getStatus() != OrderStatus.PAYMENT_REQUIRED) {
+            return false;
+        }
+        order.markAsExpired();
+        orderRepository.saveAndFlush(order);
+        return true;
     }
 
     private PaymentDto getPaymentForSettlement(UUID paymentId) {

@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.29.4
+
+### Fixed
+
+- Resolve the Sonar findings of the expiry of unpaid orders, the payment receipt and the demo payments.
+
+## 4.29.3
+
+### Added
+
+- An unpaid trust registration order expires when its trust onboarding submission times out, in the same job run. A
+  paid order and an additional DID order never expire, and a payment for an expired order is not delivered.
+- A trust registration is ordered and paid only for a complete trust onboarding submission that has not timed out:
+  placing the order and starting its payment run the same checks as the submission, which still runs them as well.
+  Starting the payment for a timed-out submission is refused with `400`.
+- The payment receipt labels the business partner as the paying party instead of the payee.
+
+### Changed
+
+- The payment receipt names the product with its description from the product catalog, as configured and in every
+  language, instead of a translated name.
+- A failing external system (e.g. Saferpay, PAMS) is reported to the caller as `502 Bad Gateway`, or as
+  `503 Service Unavailable` when it is unreachable, and logged as an error. Its own status, e.g. a `401`, is no
+  longer passed on.
+- All demo orders are settled and provisioned with a successful demo payment, as their partners are already
+  provisioned. Existing environments keep their data.
+
+### Fixed
+
+- The local Saferpay mock reports the amount the payment was initialized with instead of a fixed amount.
+- The service portal link in local mails points to the locally running portal.
+
 ## 4.28.5
 
 ### Fixed

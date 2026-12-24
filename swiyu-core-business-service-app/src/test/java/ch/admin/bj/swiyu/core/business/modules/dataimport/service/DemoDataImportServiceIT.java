@@ -20,15 +20,12 @@ import ch.admin.bj.swiyu.core.business.test.OrderTestData;
 import ch.admin.bj.swiyu.core.business.test.PaymentTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -80,54 +77,29 @@ class DemoDataImportServiceIT {
         demoDataImportService.generateOrdersAndPayments();
 
         assertThat(repos.order.findAll()).hasSize(DemoOrderData.ORDERS.size());
-        assertThat(repos.order.findAll())
-            .filteredOn(order -> order.getStatus() == OrderStatus.SETTLED)
-            .extracting(Order::getId)
-            .containsExactlyInAnyOrder(
-                DemoOrderData.TRUST_ONBOARDING_RE_VERIFICATION.id(),
-                DemoOrderData.VERIFIED_NO_PROTECTED_VERIFICATION.id()
-            );
+        assertThat(repos.order.findAll()).extracting(Order::getStatus).containsOnly(OrderStatus.SETTLED);
         assertThat(repos.payment.findAll()).hasSize(DemoPaymentData.PAYMENTS.size());
         assertThat(repos.payment.findAll())
             .extracting(Payment::getStatus)
-            .contains(PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.SUCCEEDED);
+            .containsOnly(PaymentStatus.FAILED, PaymentStatus.SUCCEEDED);
         assertThat(repos.payment.findAll()).extracting(Payment::getOrderId).isSubsetOf(DemoOrderData.ids());
     }
 
     @Test
-    void generatedSettledOrders_areProvisionedAndNotOpen() {
+    void generatedOrders_areAllPaidProvisionedAndNotOpen() {
         setSystemSecurityContext();
         demoDataImportService.generateBusinessPartners();
         demoDataImportService.generateOrdersAndPayments();
 
-        var settledPartnerId = DemoOrderData.VERIFIED_NO_PROTECTED_VERIFICATION.businessPartnerId();
-        var unpaidPartnerId = DemoOrderData.WANTS_TO_BE_TRUSTED.businessPartnerId();
-        assertThat(repos.order.findOpenOrders(settledPartnerId, ProductType.BASE_REGISTRATION)).isEmpty();
-        assertThat(repos.order.findOpenOrders(unpaidPartnerId, ProductType.BASE_REGISTRATION)).hasSize(1);
-    }
-
-    @Test
-    void generatedPendingPayment_isLeftAloneByTheReconciliationJob() {
-        setSystemSecurityContext();
-        demoDataImportService.generateBusinessPartners();
-        demoDataImportService.generateOrdersAndPayments();
-        var demoPendingPaymentId = DemoPaymentData.PAYMENTS.stream()
-            .filter(payment -> payment.status() == DemoPaymentData.DemoPayment.DemoPaymentStatus.PENDING)
-            .findFirst()
-            .orElseThrow()
-            .id();
-
-        var now = Instant.now();
-        var toReconcile = repos.payment.findPendingPaymentIdsToReconcile(
-            now.minus(Duration.ofMinutes(5)),
-            now.minus(Duration.ofHours(24)),
-            Pageable.ofSize(50)
-        );
-
-        var demoPayment = repos.payment.findById(demoPendingPaymentId).orElseThrow();
-        assertThat(demoPayment.getStatus()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(demoPayment.getSaferpayExpiration()).isAfter(now.plus(Duration.ofDays(300)));
-        assertThat(toReconcile).isEmpty();
+        for (var demoOrder : DemoOrderData.ORDERS) {
+            var partnerId = demoOrder.businessPartnerId();
+            assertThat(repos.order.findOpenOrders(partnerId, ProductType.BASE_REGISTRATION)).isEmpty();
+            assertThat(repos.order.findById(demoOrder.id()).orElseThrow().getProvisionedAt()).isNotNull();
+            assertThat(repos.payment.findAll())
+                .filteredOn(payment -> payment.getOrderId().equals(demoOrder.id()))
+                .extracting(Payment::getStatus)
+                .contains(PaymentStatus.SUCCEEDED);
+        }
     }
 
     @Test

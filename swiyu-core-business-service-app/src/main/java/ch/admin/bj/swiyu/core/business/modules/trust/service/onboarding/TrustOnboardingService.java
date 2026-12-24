@@ -489,12 +489,23 @@ public class TrustOnboardingService {
         validateAndSubmit(submission);
     }
 
-    private void validateAndSubmit(TrustOnboardingSubmission submission) {
-        var businessPartnerType = businessPartnerService.getBusinessPartnerType(submission.getPartnerId());
+    /**
+     * Checks that the submission could be submitted now, without submitting it. A trust registration is ordered and
+     * paid only for a submission that is complete, because it is submitted after the payment and the partner would
+     * otherwise pay for a submission that cannot be sent.
+     *
+     * @throws SubmissionNotSubmittableException if the submission timed out
+     * @throws ValidationException if the submission has missing or invalid fields
+     */
+    @Transactional(readOnly = true)
+    public void validateCanBeSubmitted(UUID trustOnboardingSubmissionId) {
+        validateCanBeSubmitted(
+            trustOnboardingSubmissionDomainService.getTrustOnboardingSubmission(trustOnboardingSubmissionId)
+        );
+    }
 
-        validator.validateCanSubmit(submission, businessPartnerType);
-        validateReVerificationCoversEveryTrustedDid(submission);
-        businessPartnerService.validateNotSuspended(submission.getPartnerId());
+    private void validateAndSubmit(TrustOnboardingSubmission submission) {
+        validateCanBeSubmitted(submission);
 
         submission.markAsSubmitted();
         var submitted = trustOnboardingSubmissionRepository.saveAndFlush(submission);
@@ -561,15 +572,27 @@ public class TrustOnboardingService {
         return trustOnboardingSubmissionRepository.findPendingReviewSubmittedBefore(cutoff, pageable);
     }
 
+    /**
+     * Times out the submissions that stayed unsubmitted too long. Saved as entities, so a submission submitted at the
+     * same time fails the version check and the run is repeated by the next job run.
+     *
+     * @return the ids of the submissions that timed out in this run
+     */
     @Transactional
-    public void trustOnboardingSubmissionCheckForUnsubmittedTimeout() {
+    public List<UUID> trustOnboardingSubmissionCheckForUnsubmittedTimeout() {
         // To assert that the lock is held (prevents misconfiguration errors)
         LockAssert.assertLocked();
 
         var maxAgeTimestamp = Instant.now().minus(limitProperties.maxAgeInUnsubmitted());
         log.debug("Checking for TrustOnboardingSubmissions expiry with maxAgeTimestamp: {}", maxAgeTimestamp);
-        var editedRows = trustOnboardingSubmissionRepository.updateStatusToTimeout(maxAgeTimestamp);
-        log.info("{} TrustOnboardingSubmissions did expire.", editedRows);
+        var timedOut = trustOnboardingSubmissionRepository.findAllByStatusAndInitiatedAtLessThanEqual(
+            TrustOnboardingSubmissionStatus.UNSUBMITTED,
+            maxAgeTimestamp
+        );
+        timedOut.forEach(TrustOnboardingSubmission::markAsExpired);
+        trustOnboardingSubmissionRepository.saveAllAndFlush(timedOut);
+        log.info("{} TrustOnboardingSubmissions did expire.", timedOut.size());
+        return timedOut.stream().map(TrustOnboardingSubmission::getId).toList();
     }
 
     @Transactional
@@ -868,6 +891,20 @@ public class TrustOnboardingService {
      * missing DID, one that is no longer trusted (the TMS rebuilds the trusted identifiers from the valid proofs) and
      * one that is not proven. Compared as sets, at submit time, because only then is the trusted set final.
      */
+    private void validateCanBeSubmitted(TrustOnboardingSubmission submission) {
+        if (submission.getStatus() == TrustOnboardingSubmissionStatus.UNSUBMITTED_TIMEOUT) {
+            throw new SubmissionNotSubmittableException(
+                "Trust onboarding submission '%s' timed out and can no longer be submitted".formatted(
+                    submission.getId()
+                )
+            );
+        }
+        var businessPartnerType = businessPartnerService.getBusinessPartnerType(submission.getPartnerId());
+        validator.validateCanSubmit(submission, businessPartnerType);
+        validateReVerificationCoversEveryTrustedDid(submission);
+        businessPartnerService.validateNotSuspended(submission.getPartnerId());
+    }
+
     private void validateReVerificationCoversEveryTrustedDid(TrustOnboardingSubmission submission) {
         if (!submission.getType().isProfileChangeOrRenewal()) {
             return;

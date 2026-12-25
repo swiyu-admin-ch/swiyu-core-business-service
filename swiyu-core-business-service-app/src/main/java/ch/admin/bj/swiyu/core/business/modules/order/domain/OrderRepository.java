@@ -11,6 +11,8 @@ import org.springframework.data.querydsl.ListQuerydslPredicateExecutor;
 public interface OrderRepository extends JpaRepository<Order, UUID>, ListQuerydslPredicateExecutor<Order> {
     boolean existsByBusinessPartnerId(UUID businessPartnerId);
 
+    boolean existsByBusinessPartnerIdAndStatus(UUID businessPartnerId, OrderStatus status);
+
     /** The open orders of a partner and product, newest first. See {@link OrderPredicates#isOpen()}. */
     default List<Order> findOpenOrders(UUID businessPartnerId, ProductType productType) {
         var order = QOrder.order;

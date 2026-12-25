@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.30.9
+
+### Fixed
+
+- Update the suspended demo partner DID log in the demo data so the demo data import validates it.
+
+## 4.30.8
+
+### Added
+
+- A job removes business partners that never finished their registration once a grace period after their creation is
+  over (7 days by default, `app.jobs.unprovisioned-partner-cleanup.grace-period`). A partner with a settled order or a
+  pending or succeeded payment is kept, as is a partner locked against hard delete; an unpaid order and its payments
+  are removed with the partner. A failure is retried on the next run.
+
+### Changed
+
+- The job that expires timed-out trust submissions no longer clears the security context after its run; each run has
+  its own virtual thread.
+
 ## 4.29.4
 
 ### Fixed

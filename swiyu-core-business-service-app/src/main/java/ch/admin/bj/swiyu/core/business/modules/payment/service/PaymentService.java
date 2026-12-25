@@ -27,6 +27,7 @@ import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentFilterDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationRequestDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentInitializationResponseDto;
+import ch.admin.bj.swiyu.core.business.modules.payment.api.PaymentStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Amount;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.Payment;
 import ch.admin.bj.swiyu.core.business.modules.payment.domain.PaymentProductCatalog;
@@ -43,6 +44,7 @@ import ch.admin.bj.swiyu.messagetype.ti.TiPaymentChangeNotificationReceivedEvent
 import ch.admin.bj.swiyu.messagetype.ti.TiPaymentSucceededEvent;
 import ch.admin.bj.swiyu.messagetype.ti.common.BeanReferenceMessageKey;
 import com.querydsl.core.BooleanBuilder;
+import com.querydsl.core.types.Predicate;
 import jakarta.persistence.EntityManager;
 import java.net.URL;
 import java.time.Duration;
@@ -276,23 +278,9 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public Page<PaymentDto> getPayments(PaymentFilterDto filter, Pageable pageable) {
-        var payment = QPayment.payment;
-        var where = new BooleanBuilder();
-        if (filter.businessPartnerIds() != null) {
-            where.and(payment.businessPartnerId.in(filter.businessPartnerIds()));
-        }
-        if (filter.orderIds() != null) {
-            where.and(payment.orderId.in(filter.orderIds()));
-        }
-        if (filter.productTypes() != null) {
-            where.and(payment.product.in(filter.productTypes().stream().map(PaymentMapper::toProductType).toList()));
-        }
-        if (filter.statuses() != null) {
-            where.and(payment.status.in(filter.statuses().stream().map(PaymentMapper::toPaymentStatus).toList()));
-        }
         return paymentRepository
             .findAll(
-                where,
+                toPredicate(filter),
                 PageableUtils.toDbPageableFromUserPageable(
                     PaymentDto.class,
                     Payment.class,
@@ -301,6 +289,18 @@ public class PaymentService {
                 )
             )
             .map(PaymentMapper::toPaymentDto);
+    }
+
+    /** Whether the partner has a payment that is still running or already succeeded. Such a partner is kept. */
+    @Transactional(readOnly = true)
+    public boolean hasPendingOrSucceededPayment(UUID businessPartnerId) {
+        var filter = new PaymentFilterDto(
+            List.of(businessPartnerId),
+            null,
+            null,
+            List.of(PaymentStatusDto.PENDING, PaymentStatusDto.SUCCEEDED)
+        );
+        return paymentRepository.exists(toPredicate(filter));
     }
 
     /**
@@ -426,6 +426,24 @@ public class PaymentService {
 
     private Payment findPayment(UUID paymentId) {
         return paymentRepository.findById(paymentId).orElseThrow(() -> paymentNotFound(paymentId));
+    }
+
+    private static Predicate toPredicate(PaymentFilterDto filter) {
+        var payment = QPayment.payment;
+        var where = new BooleanBuilder();
+        if (filter.businessPartnerIds() != null) {
+            where.and(payment.businessPartnerId.in(filter.businessPartnerIds()));
+        }
+        if (filter.orderIds() != null) {
+            where.and(payment.orderId.in(filter.orderIds()));
+        }
+        if (filter.productTypes() != null) {
+            where.and(payment.product.in(filter.productTypes().stream().map(PaymentMapper::toProductType).toList()));
+        }
+        if (filter.statuses() != null) {
+            where.and(payment.status.in(filter.statuses().stream().map(PaymentMapper::toPaymentStatus).toList()));
+        }
+        return where;
     }
 
     private static ResourceNotFoundException paymentNotFound(UUID paymentId) {

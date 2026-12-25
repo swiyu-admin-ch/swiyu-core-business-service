@@ -679,6 +679,12 @@ public class BusinessPartnerService implements BusinessPartnerProvisioningLookup
         return GOVERNMENTAL_INSTITUTION.equals(partnerType);
     }
 
+    /** The partners that never became active and were created before the cutoff, unless locked against hard delete. */
+    @Transactional(readOnly = true)
+    public List<UUID> findUnprovisionedBefore(Instant cutoff) {
+        return businessPartnerRepository.findUnprovisionedIdsCreatedBefore(cutoff);
+    }
+
     /** Whether the partner exists and its base registration is provisioned. Unknown partners are not provisioned. */
     @Override
     @Transactional(readOnly = true)

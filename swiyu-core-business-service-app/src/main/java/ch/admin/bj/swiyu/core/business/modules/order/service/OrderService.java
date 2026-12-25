@@ -295,6 +295,12 @@ public class OrderService {
         return expired;
     }
 
+    /** Whether the partner has a settled order, paid or free. Such a partner is never removed as abandoned. */
+    @Transactional(readOnly = true)
+    public boolean hasSettledOrder(UUID businessPartnerId) {
+        return orderRepository.existsByBusinessPartnerIdAndStatus(businessPartnerId, OrderStatus.SETTLED);
+    }
+
     @Transactional
     public void hardDeleteByPartnerId(UUID businessPartnerId) {
         log.info("Hard deleting all orders of business partner '{}'", businessPartnerId);

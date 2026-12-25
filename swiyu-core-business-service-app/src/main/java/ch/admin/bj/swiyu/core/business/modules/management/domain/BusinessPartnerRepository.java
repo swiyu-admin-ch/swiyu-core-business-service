@@ -44,6 +44,22 @@ public interface BusinessPartnerRepository extends JpaRepository<BusinessEntity,
     Page<UUID> findAllIds(Pageable pageable);
 
     /**
+     * Partners that never became active and were created before the cutoff. Partners locked against hard delete are
+     * left out: removing them would fail on every run.
+     */
+    @Query(
+        """
+        SELECT b.id
+        FROM BusinessEntity b
+        WHERE b.provisioned = false
+          AND b.hardDeleteAllowed = true
+          AND b.auditMetadata.createdAt <= :cutoff
+        ORDER BY b.id
+        """
+    )
+    List<UUID> findUnprovisionedIdsCreatedBefore(@Param("cutoff") Instant cutoff);
+
+    /**
      * Partners whose active Trust Identity expires inside the given window, ordered so that paging is
      * stable while the job walks the pages.
      *

@@ -123,6 +123,10 @@ app:
       cron: "0 0 0 29 2 ?"
       window: 4d
       page-size: 2
+    unprovisioned-partner-cleanup:
+      # one day: tests call the job directly
+      interval: 1d
+      grace-period: 7d
     payment-reconciliation:
       # one day: tests call the job directly
       interval-ms: 86400000

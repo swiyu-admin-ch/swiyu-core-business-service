@@ -97,8 +97,6 @@ class TrustOnboardingSubmissionCleanupJobIT {
         SecurityContextHolder.clearContext();
         try {
             job.triggerTrustOnboardingSubmissionCheckForUnsubmittedTimeout();
-
-            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         } finally {
             SecurityContextHolder.getContext().setAuthentication(testAuthentication);
         }

@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -24,15 +23,10 @@ public class TrustOnboardingSubmissionCleanupJob {
     @SchedulerLock(name = "TrustOnboardingSubmissionCleanupJob")
     public void triggerTrustOnboardingSubmissionCheckForUnsubmittedTimeout() {
         log.debug("Triggering job to check for unsubmitted TrustOnboardingSubmissions that have timed out.");
-        // Saved with JPA auditing, which needs an authenticated user, so the job acts as the system user. Cleared at the
-        // end, as the scheduler reuses its threads and the next job on this thread must not inherit it.
+        // Saved with JPA auditing, which needs an authenticated user, so the job acts as the system user.
         SystemUserAuthenticationSupport.setSystemSecurityContext();
-        try {
-            var timedOutSubmissionIds = trustOnboardingService.trustOnboardingSubmissionCheckForUnsubmittedTimeout();
-            // An unpaid order expires in the same run as its submission.
-            orderService.expireOrdersBySubmissionIds(timedOutSubmissionIds);
-        } finally {
-            SecurityContextHolder.clearContext();
-        }
+        var timedOutSubmissionIds = trustOnboardingService.trustOnboardingSubmissionCheckForUnsubmittedTimeout();
+        // An unpaid order expires in the same run as its submission.
+        orderService.expireOrdersBySubmissionIds(timedOutSubmissionIds);
     }
 }

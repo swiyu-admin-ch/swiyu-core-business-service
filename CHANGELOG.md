@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.30.14
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 44.1.0 to 44.3.0
+
+## 4.30.13
+
+### Fixed
+
+- The status list entry metadata backfill now hard deletes status list entries whose stored status list VC is missing
+  or whose `iss` claim is not a supported DID, and logs the parse or validation error details when a stored status list
+  VC cannot be parsed or validated.
+
+## 4.30.12
+
+### Changed
+
+- Upgrade ch.admin.bit.jeap:jeap-spring-boot-parent from 42.9.0 to 44.1.0
+- Keep the commons-codec 1.23.0 override: the parent (44.1.0) still manages 1.22.1
+
+## 4.30.11
+
+### Fixed
+
+- Resolve the Sonar findings of the status list metadata and DID log resolution changes, and of the pre-existing
+  `UnprovisionedPartnerCleanupJobIT` assertion warning.
+
+## 4.30.10
+
+### Added
+
+- Store the issuance time and issuer identifier-entry UUID of an uploaded status list on the status list entry (the
+  issuer is written once on the first accepted upload), and add a scheduled job that backfills this metadata for status
+  lists uploaded before this change.
+- Add the `EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION` feature flag, disabled by default. Enable it only after the metadata
+  backfill job has completed.
+
+### Fixed
+
+- Validate status list uploads without loading the previously stored status list when the status write optimization
+  flag is enabled, using the stored issuance time and issuer identifier-entry UUID instead and failing closed when this
+  metadata is missing.
+- Resolve DID logs for proof-of-possession validation from the local identifier registry database instead of the
+  external DID resolver, removing the DID resolver client and the maximum DID log size limit.
+
 ## 4.30.9
 
 ### Fixed

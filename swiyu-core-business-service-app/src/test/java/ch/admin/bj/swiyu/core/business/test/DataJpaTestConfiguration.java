@@ -4,6 +4,7 @@ import static org.mockito.Mockito.mock;
 
 import ch.admin.bit.jeap.security.resource.semanticAuthentication.ServletSemanticAuthorization;
 import ch.admin.bit.jeap.starter.db.config.FlywayMigrationConfiguration;
+import ch.admin.bj.swiyu.core.business.common.features.FeaturesProperties;
 import ch.admin.bj.swiyu.core.business.common.persistence.CorePersistenceConfig;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.MockSaferpayClient;
 import ch.admin.bj.swiyu.core.business.common.saferpay.client.SaferpayClient;
@@ -40,6 +41,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
         StatusListsLimitProperties.class,
         TrustOnboardingSubmissionLimitProperties.class,
         PaymentProperties.class,
+        FeaturesProperties.class,
     }
 )
 public class DataJpaTestConfiguration {

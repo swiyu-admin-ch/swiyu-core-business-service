@@ -7,6 +7,7 @@ import ch.admin.bj.swiyu.core.business.common.audit.AuditMapper;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditSupport;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
+import ch.admin.bj.swiyu.core.business.common.did.DidUtil;
 import ch.admin.bj.swiyu.core.business.common.exceptions.BusinessDataIntegrityViolationException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
@@ -17,11 +18,15 @@ import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryLimitsD
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListsLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntryRepository;
+import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListJwtMetadata;
 import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListDeletionFailedException;
-import ch.admin.bj.swiyu.registry.status.common.exception.StatusListNotFoundException;
+import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListValidationFailedException;
 import ch.admin.bj.swiyu.registry.status.service.StatusListRegistryService;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.text.ParseException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -92,8 +97,8 @@ public class StatusListEntryService {
         var entry = statusListEntryRepository
             .findByBusinessEntityIdAndStatusRegistryEntryId(businessEntityId, statusRegistryEntryId)
             .orElseThrow(() -> new ResourceNotFoundException("No such status list entry id is known."));
-        statusListValidator.validateStatusListVc(entry, statusListVc);
-        publish(entry, statusListVc, businessEntityId);
+        var metadata = statusListValidator.validateStatusListVc(entry, statusListVc);
+        publish(entry, metadata, statusListVc, businessEntityId);
     }
 
     @Transactional
@@ -102,20 +107,110 @@ public class StatusListEntryService {
             .findByBusinessEntityIdAndStatusRegistryEntryId(businessEntityId, statusRegistryEntryId)
             .orElseThrow(() -> new ResourceNotFoundException("No such status list entry id is known."));
 
-        String oldStatusList = null;
-        try {
-            oldStatusList = statusListRegistryService.getStatusListVc(entry.getStatusRegistryEntryId());
-        } catch (StatusListNotFoundException e) {
-            // Nothing to do, this is a newly uploaded statuslist
-        }
-        statusListValidator.validateStatusListVcV2(entry, statusListVc, oldStatusList);
-        publish(entry, statusListVc, businessEntityId);
+        var metadata = statusListValidator.validateStatusListVcV2(entry, statusListVc);
+        publish(entry, metadata, statusListVc, businessEntityId);
     }
 
-    private void publish(StatusListEntry entry, String statusListVc, UUID businessEntityId) {
+    private void publish(
+        StatusListEntry entry,
+        StatusListJwtMetadata metadata,
+        String statusListVc,
+        UUID businessEntityId
+    ) {
+        recordUpload(entry, metadata);
         statusListRegistryService.publishStatusList(entry.getStatusRegistryEntryId(), statusListVc);
-        entry.increaseUploadCount();
         auditChanged(entry, businessEntityId, statusListVc);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UUID> findStatusRegistryEntryIdsMissingMetadata() {
+        return statusListEntryRepository.findStatusRegistryEntryIdsMissingMetadata();
+    }
+
+    @Transactional
+    public boolean backfillStatusListEntryMetadata(UUID statusRegistryEntryId) {
+        var entry = statusListEntryRepository.findById(statusRegistryEntryId).orElse(null);
+        if (entry == null || entry.getUploadCount() <= 0) {
+            return false;
+        }
+        var currentMetadata = entry.getCurrentStatusListJwtMetadata();
+        if (
+            currentMetadata != null &&
+            currentMetadata.issuedAt() != null &&
+            currentMetadata.issuerIdentifierEntryId() != null
+        ) {
+            return false;
+        }
+        return backfillStatusListEntryMetadata(entry);
+    }
+
+    private boolean backfillStatusListEntryMetadata(StatusListEntry entry) {
+        var statusRegistryEntryId = entry.getStatusRegistryEntryId();
+        var rawStatusListVc = statusListRegistryService.findStatusListVc(statusRegistryEntryId);
+        if (rawStatusListVc.isEmpty() || rawStatusListVc.get().isBlank()) {
+            log.warn(
+                "No status list VC found in status registry for entry '{}', hard deleting the status list entry.",
+                statusRegistryEntryId
+            );
+            hardDeleteInvalidStatusListEntry(entry, null);
+            return false;
+        }
+        var statusListVc = rawStatusListVc.get();
+        SignedJWT signedJwt;
+        JWTClaimsSet claims;
+        try {
+            signedJwt = SignedJWT.parse(statusListVc);
+            claims = signedJwt.getJWTClaimsSet();
+        } catch (ParseException e) {
+            logMetadataBackfillSkipped(statusRegistryEntryId, e.getMessage());
+            return false;
+        }
+        if (!isIssuerDid(claims)) {
+            log.warn(
+                "Status list VC issuer '{}' of entry '{}' is not a DID, hard deleting the status list entry.",
+                claims.getClaim("iss"),
+                statusRegistryEntryId
+            );
+            hardDeleteInvalidStatusListEntry(entry, statusListVc);
+            return false;
+        }
+        try {
+            var metadata = StatusListJwtMetadataParser.parse(signedJwt, claims);
+            if (metadata.issuedAt() == null || metadata.issuerIdentifierEntryId() == null) {
+                log.warn(
+                    "Status list VC of entry '{}' has no complete metadata, skipping metadata backfill.",
+                    statusRegistryEntryId
+                );
+                return false;
+            }
+            return (
+                statusListEntryRepository.updateIssuedAtAndIssuerIdentifierEntryId(
+                    statusRegistryEntryId,
+                    metadata.issuedAt(),
+                    metadata.issuerIdentifierEntryId()
+                ) >
+                0
+            );
+        } catch (StatusListValidationFailedException e) {
+            logMetadataBackfillSkipped(statusRegistryEntryId, e.getAdditionalDetails());
+            return false;
+        }
+    }
+
+    private void logMetadataBackfillSkipped(UUID statusRegistryEntryId, Object reason) {
+        log.warn(
+            "Could not parse status list metadata for entry '{}', skipping metadata backfill: {}",
+            statusRegistryEntryId,
+            reason
+        );
+    }
+
+    private void hardDeleteInvalidStatusListEntry(StatusListEntry entry, String statusListVc) {
+        internalHardDeleteStatusList(entry, statusListVc, auditSupport.getCurrentAuditTrigger());
+    }
+
+    private boolean isIssuerDid(JWTClaimsSet claims) {
+        return DidUtil.isValidDid(claims.getIssuer());
     }
 
     /**
@@ -230,8 +325,12 @@ public class StatusListEntryService {
     }
 
     private void internalHardDeleteStatusList(StatusListEntry toDelete, AuditTrigger trigger) {
+        internalHardDeleteStatusList(toDelete, statusListVcOf(toDelete), trigger);
+    }
+
+    private void internalHardDeleteStatusList(StatusListEntry toDelete, String statusListVc, AuditTrigger trigger) {
         log.info("Hard deleting {} status list entry.", toDelete.getStatusRegistryEntryId());
-        auditDeleted(toDelete, toDelete.getBusinessEntityId(), statusListVcOf(toDelete), trigger);
+        auditDeleted(toDelete, toDelete.getBusinessEntityId(), statusListVc, trigger);
         statusListRegistryService.hardDelete(List.of(toDelete.getStatusRegistryEntryId()));
         statusListEntryRepository.delete(toDelete);
     }
@@ -244,5 +343,13 @@ public class StatusListEntryService {
         }
         statusListRegistryService.hardDelete(entries.stream().map(StatusListEntry::getStatusRegistryEntryId).toList());
         statusListEntryRepository.deleteAll(entries);
+    }
+
+    private void recordUpload(StatusListEntry entry, StatusListJwtMetadata metadata) {
+        if (entry.getUploadCount() == 0) {
+            entry.recordInitialUpload(metadata.issuedAt(), metadata.issuerIdentifierEntryId());
+        } else {
+            entry.recordSubsequentUpload(metadata.issuedAt());
+        }
     }
 }

@@ -55,6 +55,8 @@ public class TestRepositories {
         payment.deleteAllInBatch();
         order.deleteAllInBatch();
         partnerDocuments.deleteAllInBatch();
+        // status list entries reference their issuer identifier entry
+        statusListEntry.deleteAllInBatch();
         identifierEntry.deleteAllInBatch();
         businessPartnerIdentity.deleteAllInBatch();
         businessPartner.deleteAllInBatch();
@@ -62,7 +64,6 @@ public class TestRepositories {
         trustOnboardingSubmission.deleteAllInBatch();
         trustAdditionalDidsSubmission.deleteAllInBatch();
         vqpsSubmission.deleteAllInBatch();
-        statusListEntry.deleteAllInBatch();
         protectedVerificationSubmission.deleteAllInBatch();
         if (activeTransaction) {
             // so all tests start with an open transaction

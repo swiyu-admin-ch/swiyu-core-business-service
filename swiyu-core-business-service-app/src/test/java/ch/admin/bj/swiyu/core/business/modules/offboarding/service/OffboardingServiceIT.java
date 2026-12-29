@@ -46,6 +46,7 @@ import ch.admin.bj.swiyu.registry.identifier.service.IdentifierRegistryService;
 import ch.admin.bj.swiyu.registry.status.domain.StatusListDatastoreEntityRepository;
 import ch.admin.bj.swiyu.registry.status.domain.VcEntityRepository;
 import ch.admin.bj.swiyu.registry.status.service.StatusListRegistryService;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -317,7 +318,9 @@ class OffboardingServiceIT {
 
         statusDatastoreId = statusListRegistryService.createDatastoreEntry().id();
         statusListRegistryService.publishStatusList(statusDatastoreId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
-        repos.statusListEntry.saveAndFlush(new StatusListEntry(statusDatastoreId, partnerId));
+        var statusListEntry = new StatusListEntry(statusDatastoreId, partnerId);
+        statusListEntry.recordInitialUpload(Instant.now(), identifierDatastoreId);
+        repos.statusListEntry.saveAndFlush(statusListEntry);
 
         var submission = trustOnboardingSubmission(UUID.randomUUID(), partnerId);
         repos.trustOnboardingSubmission.saveAndFlush(submission);

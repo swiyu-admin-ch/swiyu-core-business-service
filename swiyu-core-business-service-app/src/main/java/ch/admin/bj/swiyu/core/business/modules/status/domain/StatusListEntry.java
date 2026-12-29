@@ -7,6 +7,7 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Id;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -38,13 +39,39 @@ public class StatusListEntry {
      */
     int uploadCount;
 
+    @Embedded
+    @Valid
+    private StatusListJwtMetadata currentStatusListJwtMetadata;
+
     public StatusListEntry(UUID statusRegistryEntryId, UUID businessEntityId) {
         this.statusRegistryEntryId = statusRegistryEntryId;
         this.businessEntityId = businessEntityId;
         this.uploadCount = 0;
     }
 
-    public int increaseUploadCount() {
-        return ++uploadCount;
+    public void recordInitialUpload(Instant issuedAt, UUID issuerIdentifierEntryId) {
+        if (issuedAt == null || issuerIdentifierEntryId == null) {
+            throw new IllegalArgumentException("Issued at and issuer identifier entry id are required.");
+        }
+        if (this.uploadCount != 0) {
+            throw new IllegalStateException("Initial upload cannot be recorded for an already uploaded status list.");
+        }
+        this.currentStatusListJwtMetadata = new StatusListJwtMetadata(issuedAt, issuerIdentifierEntryId);
+        this.uploadCount++;
+    }
+
+    public void recordSubsequentUpload(Instant issuedAt) {
+        if (issuedAt == null) {
+            throw new IllegalArgumentException("Issued at is required.");
+        }
+        if (this.uploadCount <= 0) {
+            throw new IllegalStateException("Subsequent upload requires an initial upload.");
+        }
+        var existingIssuer =
+            this.currentStatusListJwtMetadata != null
+                ? this.currentStatusListJwtMetadata.issuerIdentifierEntryId()
+                : null;
+        this.currentStatusListJwtMetadata = new StatusListJwtMetadata(issuedAt, existingIssuer);
+        this.uploadCount++;
     }
 }

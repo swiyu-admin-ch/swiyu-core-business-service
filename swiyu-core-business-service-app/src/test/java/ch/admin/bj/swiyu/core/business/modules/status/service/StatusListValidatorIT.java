@@ -1,11 +1,11 @@
 package ch.admin.bj.swiyu.core.business.modules.status.service;
 
+import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.businessPartnerDefault;
 import static ch.admin.bj.swiyu.core.business.test.StatusTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
 
@@ -25,26 +25,29 @@ import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListValidationFailedException;
 import ch.admin.bj.swiyu.core.business.test.DataJpaTestConfiguration;
 import ch.admin.bj.swiyu.core.business.test.DataJpaTestKafkaConfiguration;
+import ch.admin.bj.swiyu.core.business.test.IdentifierRegistryTestData;
 import ch.admin.bj.swiyu.core.business.test.StatusTestData;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import ch.admin.bj.swiyu.registry.identifier.IdentifierRegistryConfig;
+import ch.admin.bj.swiyu.registry.identifier.domain.DidEntityRepository;
+import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
 import ch.admin.bj.swiyu.registry.status.StatusRegistryConfig;
-import java.text.ParseException;
+import com.nimbusds.jwt.SignedJWT;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Answers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.unit.DataSize;
-import org.springframework.web.client.RestClient;
 
 /**
  * Example of an integration test for a service class without bootstrapping the whole application.
@@ -56,6 +59,7 @@ import org.springframework.web.client.RestClient;
         DataJpaTestConfiguration.class,
         DataJpaTestKafkaConfiguration.class,
         JsonSchemaConfig.class,
+        IdentifierRegistryConfig.class,
         StatusRegistryConfig.class,
         StatusListValidator.class,
         StatusListSchemaConfig.class,
@@ -78,10 +82,6 @@ class StatusListValidatorIT {
     @MockitoBean
     EmailCommandPublisher emailCommandPublisher;
 
-    @MockitoBean(answers = Answers.RETURNS_DEEP_STUBS)
-    @Qualifier("didResolverClient")
-    RestClient didResolverClient;
-
     /**
      * Not used by this test, but the email publisher in {@code DataJpaTestKafkaConfiguration} depends on
      * it. Mocking it keeps the slice small - the real service would drag the whole partner dependency
@@ -97,26 +97,42 @@ class StatusListValidatorIT {
     @Autowired
     TestRepositories repos;
 
+    @Autowired
+    IdentifierDatastoreEntityRepository identifierDatastoreEntityRepository;
+
+    @Autowired
+    DidEntityRepository didEntityRepository;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    TestEntityManager testEntityManager;
+
     @BeforeEach
     void setUp() {
         repos.truncateTables();
 
-        when(
-            didResolverClient.get().uri(startsWith(VALID_STATUS_LIST_ISSUER_A_DID_URL)).retrieve().body(String.class)
-        ).thenReturn(VALID_STATUS_LIST_ISSUER_A_DID_LOG);
-
-        when(
-            didResolverClient.get().uri(startsWith(VALID_STATUS_LIST_ISSUER_B_DID_URL)).retrieve().body(String.class)
-        ).thenReturn(VALID_STATUS_LIST_ISSUER_B_DID_LOG);
+        IdentifierRegistryTestData.clear(identifierDatastoreEntityRepository, didEntityRepository);
+        IdentifierRegistryTestData.seedDidTdwLog(
+            identifierDatastoreEntityRepository,
+            didEntityRepository,
+            VALID_STATUS_LIST_ISSUER_A_DID,
+            VALID_STATUS_LIST_ISSUER_A_DID_LOG
+        );
+        IdentifierRegistryTestData.seedDidTdwLog(
+            identifierDatastoreEntityRepository,
+            didEntityRepository,
+            VALID_STATUS_LIST_ISSUER_B_DID,
+            VALID_STATUS_LIST_ISSUER_B_DID_LOG
+        );
     }
 
     @Test
     void statusListInvalid_throwsDidFailedToLoad() {
-        // GIVEN
+        // GIVEN no DID log in the local identifier registry
+        IdentifierRegistryTestData.clear(identifierDatastoreEntityRepository, didEntityRepository);
         var entry = new StatusListEntry(VALID_STATUS_LIST_ENTRY_ID_FROM_ISSUER_A, UUID.randomUUID());
-        when(
-            didResolverClient.get().uri(startsWith(VALID_STATUS_LIST_ISSUER_A_DID_URL)).retrieve().body(String.class)
-        ).thenReturn("");
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
@@ -263,7 +279,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_TYP_HEADER, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_TYP_HEADER)
         );
 
         // THEN
@@ -277,7 +293,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_WRONG_TYP_HEADER, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_WRONG_TYP_HEADER)
         );
 
         // THEN
@@ -291,7 +307,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_PROFILE_VERSION, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_PROFILE_VERSION)
         );
 
         // THEN
@@ -305,7 +321,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_WRONG_PROFILE_VERSION, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_WRONG_PROFILE_VERSION)
         );
 
         // THEN
@@ -320,7 +336,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_EXP_CLAIM, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_MISSING_EXP_CLAIM)
         );
 
         // THEN
@@ -328,19 +344,18 @@ class StatusListValidatorIT {
     }
 
     @Test
-    void statusListInvalid_olderThanExistingStatuslist() throws ParseException {
+    void statusListInvalid_olderThanStoredMetadata() throws Exception {
         // GIVEN
+        var metadata = StatusListJwtMetadataParser.parse(SignedJWT.parse(VALID_SWISS_PROFILE_STATUS_LIST_VC));
         var entry = new StatusListEntry(UUID.randomUUID(), UUID.randomUUID());
+        entry.recordInitialUpload(metadata.issuedAt().plusSeconds(1), metadata.issuerIdentifierEntryId());
         doNothing().when(statusListValidator).checkStatusListCryptoIntegrity(any());
         doNothing().when(statusListValidator).checkStatusListIsNewlyCreated(any());
+        doNothing().when(statusListValidator).checkDecompressedStatusList(any());
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(
-                entry,
-                VALID_STATUS_LIST_VC_FROM_ISSUER_B_OLDER,
-                VALID_STATUS_LIST_VC_FROM_ISSUER_B_NEWER
-            )
+            statusListValidator.validateStatusListVcV2(entry, VALID_SWISS_PROFILE_STATUS_LIST_VC)
         );
 
         // THEN
@@ -348,24 +363,63 @@ class StatusListValidatorIT {
     }
 
     @Test
-    void statusListValid_newerThanExistingStatuslist() throws ParseException {
+    void statusListValid_newerThanStoredMetadata() throws Exception {
         // GIVEN
+        var metadata = StatusListJwtMetadataParser.parse(SignedJWT.parse(VALID_SWISS_PROFILE_STATUS_LIST_VC));
         var entry = new StatusListEntry(UUID.randomUUID(), UUID.randomUUID());
+        entry.recordInitialUpload(metadata.issuedAt().minusSeconds(1), metadata.issuerIdentifierEntryId());
         doNothing().when(statusListValidator).checkStatusListCryptoIntegrity(any());
         doNothing().when(statusListValidator).checkStatusListIsNewlyCreated(any());
         doNothing().when(statusListValidator).checkDecompressedStatusList(any());
-        doNothing().when(statusListValidator).checkStatusListBelongsToBusinessPartner(any(), any());
 
         // WHEN
-        assertDoesNotThrow(() ->
-            statusListValidator.validateStatusListVcV2(
-                entry,
-                VALID_STATUS_LIST_VC_FROM_ISSUER_B_NEWER,
-                VALID_STATUS_LIST_VC_FROM_ISSUER_B_OLDER
-            )
+        var result = assertDoesNotThrow(() ->
+            statusListValidator.validateStatusListVcV2(entry, VALID_SWISS_PROFILE_STATUS_LIST_VC)
+        );
+
+        // THEN
+        assertThat(result).isEqualTo(metadata);
+    }
+
+    @Test
+    void statusListInvalid_failsClosedWhenStoredMetadataIsMissing() {
+        // GIVEN an already uploaded entry without stored metadata
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var entry = repos.statusListEntry.saveAndFlush(new StatusListEntry(UUID.randomUUID(), partnerId));
+        jdbcTemplate.update(
+            "UPDATE status_list_entry SET upload_count = 1 WHERE status_registry_entry_id = ?",
+            entry.getStatusRegistryEntryId()
+        );
+        testEntityManager.clear();
+        var reloadedEntry = repos.statusListEntry.findById(entry.getStatusRegistryEntryId()).orElseThrow();
+
+        // WHEN
+        var exception = assertThrows(IllegalStateException.class, () ->
+            statusListValidator.validateStatusListVc(reloadedEntry, VALID_STATUS_LIST_VC_FROM_ISSUER_A)
+        );
+
+        // THEN
+        assertThat(exception.getMessage()).contains("Stored status list metadata");
+    }
+
+    @Test
+    void statusListInvalid_issuerDoesNotMatchStoredMetadata() {
+        // GIVEN an already uploaded entry from issuer B
+        var entry = new StatusListEntry(UUID.randomUUID(), UUID.randomUUID());
+        entry.recordInitialUpload(java.time.Instant.now(), DID_ENTRY_ID_FROM_ISSUER_B);
+
+        // WHEN
+        var exception = assertThrows(StatusListValidationFailedException.class, () ->
+            statusListValidator.validateStatusListVc(entry, VALID_STATUS_LIST_VC_FROM_ISSUER_A)
+        );
+
+        // THEN
+        assertThat(exception.getAdditionalDetails().getFirst()).contains(
+            "Statuslist VC issuer does not match the issuer of the already uploaded statuslist."
         );
     }
 
+    @Test
     void statusListInvalid_oversizedDecompressedLst() {
         // GIVEN
         var entry = new StatusListEntry(UUID.randomUUID(), UUID.randomUUID());
@@ -373,7 +427,7 @@ class StatusListValidatorIT {
 
         // WHEN
         var exception = assertThrows(StatusListValidationFailedException.class, () ->
-            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_OVERSIZED_DECOMPRESSED_LST, null)
+            statusListValidator.validateStatusListVcV2(entry, INVALID_SWISS_PROFILE_OVERSIZED_DECOMPRESSED_LST)
         );
 
         // THEN

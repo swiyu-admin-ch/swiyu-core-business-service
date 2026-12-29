@@ -7,8 +7,7 @@
 package ch.admin.bj.swiyu.core.business.common.did;
 
 import ch.admin.bj.swiyu.core.business.common.exceptions.DidResolveException;
-import ch.admin.bj.swiyu.core.business.common.exceptions.MaxSizeApiException;
-import ch.admin.bj.swiyu.registry.identifier.IdentifierRegistryProperties;
+import ch.admin.bj.swiyu.registry.identifier.service.IdentifierRegistryService;
 import ch.admin.eid.did_sidekicks.Jwk;
 import ch.admin.eid.didresolver.DidKt;
 import com.nimbusds.jose.JOSEException;
@@ -24,16 +23,16 @@ import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jose.util.Base64URL;
 import java.text.ParseException;
 import java.util.Set;
+import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * This class is responsible for loading the public key of an issuer from a JWT Token. The issuer is identified by its
  * DID (Decentralized Identifier) which is stored in the <code>iss</code> claim of the JWT Token. The public key is
- * identified by the <code>kid</code> attribute in the header of the JWT Token.
+ * identified by the <code>kid</code> attribute in the header of the JWT Token. The DID log is resolved from the local
+ * identifier registry database.
  * <p>
  * See SD-JWT-based Verifiable Credentials (SD-JWT VC) specification
  * <a href="https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-04.html#section-3.5">Section 3.5 (did document
@@ -43,18 +42,12 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class DidPublicKeyLoader {
 
-    private final RestClient didResolverClient;
     private final ObjectMapper objectMapper;
-    private final IdentifierRegistryProperties identifierRegistryProperties;
+    private final IdentifierRegistryService identifierRegistryService;
 
-    public DidPublicKeyLoader(
-        @Qualifier("didResolverClient") RestClient didResolverClient,
-        ObjectMapper objectMapper,
-        IdentifierRegistryProperties identifierRegistryProperties
-    ) {
-        this.didResolverClient = didResolverClient;
+    public DidPublicKeyLoader(ObjectMapper objectMapper, IdentifierRegistryService identifierRegistryService) {
         this.objectMapper = objectMapper;
-        this.identifierRegistryProperties = identifierRegistryProperties;
+        this.identifierRegistryService = identifierRegistryService;
     }
 
     /**
@@ -95,6 +88,8 @@ public class DidPublicKeyLoader {
         try {
             log.trace("Fetching Public Key for issuer {}", kid);
             return toJwsVerifier(loadJwk(kid));
+        } catch (DidResolveException e) {
+            throw e;
         } catch (RuntimeException e) {
             throw new DidResolveException(kid, "Failed to lookup public key from JWT Token", e);
         } catch (JOSEException | ParseException e) {
@@ -103,7 +98,8 @@ public class DidPublicKeyLoader {
     }
 
     /**
-     * Resolves the DID document for the given <code>kid</code> from the base registry and returns the
+     * Resolves the DID document for the given <code>kid</code> from the local identifier registry database and returns
+     * the
      * <a href="https://www.w3.org/TR/did-core/#verification-method-properties">verification method</a> key as JWK.
      *
      * @param kid the key id (in jwt token header provided as 'kid' attribute) indicating which verification method to use
@@ -111,12 +107,14 @@ public class DidPublicKeyLoader {
      */
     private Jwk loadJwk(String kid) throws DidResolveException {
         try (var keyIdAsDid = DidKt.getDidFromAbsoluteKid(kid)) {
-            var didUrl = keyIdAsDid.getUrl();
-            validateDidUrlIsFromKnownRegistry(didUrl, kid);
-            var didLog = didResolverClient.get().uri(didUrl).retrieve().body(String.class);
-            if (didLog == null || didLog.isEmpty()) {
-                throw new DidResolveException(kid, "DID resolves to empty DidDoc.", null);
-            }
+            var did = keyIdAsDid.asString();
+            var identifierEntryId = extractIdentifierEntryId(kid, did);
+            var didLog = identifierRegistryService
+                .findDidTdwFile(identifierEntryId)
+                .filter(log -> !log.isEmpty())
+                .orElseThrow(() ->
+                    new DidResolveException(kid, "DID log not found in local identifier registry.", null)
+                );
             var didDoc = keyIdAsDid.resolveAll(didLog).getDidDoc();
             if (!kid.startsWith(didDoc.getId() + "#")) {
                 throw new DidResolveException(
@@ -126,8 +124,6 @@ public class DidPublicKeyLoader {
                 );
             }
             return didDoc.getKeyByMethodId(kid);
-        } catch (MaxSizeApiException e) {
-            throw new DidResolveException(kid, "DidDoc exceeds maximum size and cannot be resolved.", e);
         } catch (DidResolveException e) {
             throw e;
         } catch (ch.admin.eid.didresolver.DidResolveException e) {
@@ -136,22 +132,6 @@ public class DidPublicKeyLoader {
             // NOSONAR
             // Should be ch.admin.eid.didresolver.DidResolveException, but not all exceptions are properly wrapped by didresolver lib
             throw new DidResolveException(kid, "Could not resolve key id as DID.", e);
-        }
-    }
-
-    private void validateDidUrlIsFromKnownRegistry(String didUrl, String kid) {
-        var knownRegistryUrlPrefixes = identifierRegistryProperties
-            .getPublicResolveUrlTemplates()
-            .stream()
-            .map(template -> template.contains("%s") ? template.substring(0, template.indexOf("%s")) : template)
-            .toList();
-        boolean isAllowed = knownRegistryUrlPrefixes.stream().anyMatch(didUrl::startsWith);
-        if (!isAllowed) {
-            throw new DidResolveException(
-                kid,
-                "DID URL '%s' does not point to a known registry.".formatted(didUrl),
-                null
-            );
         }
     }
 
@@ -192,6 +172,14 @@ public class DidPublicKeyLoader {
                 );
             }
             return delegate.verify(header, signingInput, signature);
+        }
+    }
+
+    private UUID extractIdentifierEntryId(String kid, String did) throws DidResolveException {
+        try {
+            return DidUtil.parseIdentifierEntryId(did);
+        } catch (IllegalArgumentException e) {
+            throw new DidResolveException(kid, "Could not derive identifier entry id from DID.", e);
         }
     }
 }

@@ -63,6 +63,10 @@ app:
       initial-delay: 10m
       interval: 1d
       delete-older-than: 30d
+    backfill-status-list-entry-metadata:
+      enabled: true
+      initial-delay: 10m
+      interval: 1d
   limits:
     identifier:
       default-max-count: ${LIMITS_IDENTIFIER_DEFAULT_MAX_COUNT:100}
@@ -98,8 +102,6 @@ app:
       dcql-query:
         # A DCQL query longer than this is rejected (DCET decision: 100'000 characters)
         max-length: ${LIMITS_VQPS_DCQL_QUERY_MAX_LENGTH:100000}
-  didresolver:
-    max-did-log-size: ${LIMITS_DIDLOG_MAX_SIZE:1MB}
 
 pams:
   api:
@@ -328,3 +330,5 @@ features:
   EIDARTFE_754_VC_SCHEMA: ${FEATURES_EIDARTFE_754_VC_SCHEMA:false}
   EIDARTFE_1220_PROOF_OF_POSSESSION: ${FEATURES_EIDARTFE_1220_PROOF_OF_POSSESSION:false}
   EIDARTFE_1204_TRUST_ADD_DIDS: ${FEATURES_EIDARTFE_1204_TRUST_ADD_DIDS:false}
+  # Enable only after StatusListEntryMetadataBackfillJob has completed: validation fails closed when metadata is missing.
+  EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION: ${FEATURES_EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION:false}

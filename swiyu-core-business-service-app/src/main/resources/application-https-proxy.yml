@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: MIT
 #
 # Use with: local,shared,https-proxy
-# Direct HTTP calls use backend ports; DIDs keep public port 8190 for didresolver HTTPS resolution.
+# Direct HTTP calls to status/trust registries use backend ports (8291/8391).
+# Identifier-registry DID templates form the DID/read URIs returned to clients (port 8190); the public resolve
+# templates configure the identifier-registry URL returned to partners and the allowed DID base-registry prefixes
+# (public data service proxy on 8191, local authoring registry on 8190).
+# DID logs are resolved from the local identifier registry database, not over HTTP.
 
 app:
   identifier-registry:

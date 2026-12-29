@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import ch.admin.bit.jeap.messaging.kafka.interceptor.JeapKafkaMessageCallback;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessage;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageRepository;
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageSender;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.modules.email.domain.EmailType;
 import ch.admin.bj.swiyu.core.business.test.TestRepositories;
@@ -27,11 +28,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Runs against a real business partner: the publisher resolves the recipient from the partner id
  * itself, so a stubbed lookup would hide exactly the behaviour under test here.
+ *
+ * <p>jeap-messaging-outbox 19.6.0 invokes {@link JeapKafkaMessageCallback#onSend} only after the
+ * transaction commits. These tests therefore do not use a test-managed {@code @Transactional} that is
+ * rolled back at the end; instead each action runs in a {@link TransactionTemplate} that commits before
+ * the assertions.
  */
 @ActiveProfiles("test")
 @SpringBootTest
@@ -47,27 +53,36 @@ class EmailCommandPublisherIT {
     DeferredMessageRepository deferredMessageRepository;
 
     @Autowired
+    TransactionTemplate transactionTemplate;
+
+    @Autowired
     TestRepositories repos;
 
     @MockitoBean // registers a callback so we can verify the sent message
     JeapKafkaMessageCallback kafkaMsgCallback;
 
+    @MockitoBean // these tests verify the outbox entry and the callback, not the Kafka delivery
+    DeferredMessageSender deferredMessageSender;
+
     @BeforeEach
     void setUp() {
-        var messages = deferredMessageRepository.findAll();
-        deferredMessageRepository.deleteAllById(
-            messages.stream().map(DeferredMessage::getId).collect(Collectors.toSet())
-        );
+        // DeferredMessageRepository brings no transaction of its own, so cleanup needs a TransactionTemplate
+        transactionTemplate.executeWithoutResult(status -> {
+            var messages = deferredMessageRepository.findAll();
+            deferredMessageRepository.deleteAllById(
+                messages.stream().map(DeferredMessage::getId).collect(Collectors.toSet())
+            );
+        });
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void putsTheComposedEmailIntoTheTransactionalOutbox() {
         var partner = repos.businessPartner.save(businessPartnerOfTypeGov(UUID.randomUUID()));
         var partnerId = partner.getId();
 
-        emailCommandPublisher.submissionAccepted(partnerId);
+        // The publisher requires a transaction; commit it so the after-commit onSend callback runs
+        transactionTemplate.executeWithoutResult(status -> emailCommandPublisher.submissionAccepted(partnerId));
 
         assertThat(deferredMessageRepository.findAll()).hasSize(1);
 
@@ -94,13 +109,13 @@ class EmailCommandPublisherIT {
             .contains("https://portal.trust-infra.swiyu.admin.ch/ui/business-partners/" + partnerId);
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void publishesNothingForAPartnerWithoutContactEmail() {
         var partner = repos.businessPartner.save(businessPartnerWithoutContactEmail(UUID.randomUUID()));
 
-        emailCommandPublisher.submissionAccepted(partner.getId());
+        // Same transaction handling as above, even though the assertion checks that nothing was queued
+        transactionTemplate.executeWithoutResult(status -> emailCommandPublisher.submissionAccepted(partner.getId()));
 
         assertThat(deferredMessageRepository.findAll()).isEmpty();
     }

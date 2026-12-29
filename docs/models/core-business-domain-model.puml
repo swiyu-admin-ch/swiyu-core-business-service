@@ -60,8 +60,16 @@ package "Status" #FFF3E0 {
         + businessEntityId : UUID <<FK>>
         + uploadCount : int
         -- embedded --
+        + currentStatusListJwtMetadata : StatusListJwtMetadata
         + auditMetadata : AuditMetadata
     }
+
+    class StatusListJwtMetadata <<embeddable>> {
+        + issuedAt : Instant
+        + issuerIdentifierEntryId : UUID <<FK>>
+    }
+
+    StatusListEntry *-- StatusListJwtMetadata : currentStatusListJwtMetadata
 }
 
 ' ========================

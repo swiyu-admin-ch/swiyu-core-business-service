@@ -46,12 +46,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.Answers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.web.client.RestClient;
 
 @ActiveProfiles("test")
 @SpringBootTest
@@ -65,10 +63,6 @@ class TrustAdditionalDidsServiceIT {
 
     @MockitoBean
     DomainEventPublisher domainEventPublisher;
-
-    @MockitoBean(answers = Answers.RETURNS_DEEP_STUBS)
-    @Qualifier("didResolverClient")
-    RestClient didResolverClient;
 
     @MockitoBean(answers = Answers.RETURNS_DEEP_STUBS)
     BusinessPartnerApi businessPartnerApi;

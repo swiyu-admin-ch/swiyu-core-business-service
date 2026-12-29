@@ -16,9 +16,12 @@ import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.status.service.StatusListEntryService;
 import ch.admin.bj.swiyu.core.business.modules.trust.domain.publisher.DomainEventPublisher;
 import ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData;
+import ch.admin.bj.swiyu.core.business.test.IdentifierRegistryTestData;
 import ch.admin.bj.swiyu.core.business.test.RestResponsePage;
 import ch.admin.bj.swiyu.core.business.test.StatusTestData;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import ch.admin.bj.swiyu.registry.identifier.domain.DidEntityRepository;
+import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
@@ -64,6 +67,12 @@ class StatusB2BControllerIT {
 
     @Autowired
     IdentifierEntryRepository identifierEntryRepository;
+
+    @Autowired
+    IdentifierDatastoreEntityRepository identifierDatastoreEntityRepository;
+
+    @Autowired
+    DidEntityRepository didEntityRepository;
 
     @Autowired
     StatusListEntryService statusListEntryService;
@@ -145,6 +154,12 @@ class StatusB2BControllerIT {
     void updateStatusListEntry_authorized() throws Exception {
         // GIVEN (BusinessEntity provided through SQL)
         identifierEntryRepository.save(identifierEntry_Initialized(DEFAULT_ENTITY, VALID_STATUS_LIST_ISSUER_A_DID));
+        IdentifierRegistryTestData.seedDidTdwLog(
+            identifierDatastoreEntityRepository,
+            didEntityRepository,
+            VALID_STATUS_LIST_ISSUER_A_DID,
+            StatusTestData.VALID_STATUS_LIST_ISSUER_A_DID_LOG
+        );
         var statusListEntryId = statusListEntryService.createStatusListEntry(DEFAULT_ENTITY).id();
 
         // WHEN

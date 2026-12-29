@@ -6,13 +6,13 @@ import static ch.admin.bj.swiyu.core.business.test.StatusTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatException;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 import ch.admin.bit.jeap.audit.record.create.AuditEventType;
 import ch.admin.bit.jeap.audit.record.create.AuditUser;
 import ch.admin.bit.jeap.audit.record.create.CreateAuditRecordCommand;
 import ch.admin.bit.jeap.messaging.kafka.interceptor.JeapKafkaMessageCallback;
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageSender;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditSupport;
 import ch.admin.bj.swiyu.core.business.common.audit.AuditUseCase;
 import ch.admin.bj.swiyu.core.business.common.config.JsonSchemaConfig;
@@ -20,7 +20,9 @@ import ch.admin.bj.swiyu.core.business.common.did.CryptoIntegrityValidator;
 import ch.admin.bj.swiyu.core.business.common.did.DidPublicKeyLoader;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
+import ch.admin.bj.swiyu.core.business.common.features.FeaturesProperties;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierSchemaConfig;
+import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierValidator;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryMapper;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
@@ -29,32 +31,38 @@ import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListSchemaConfig;
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListsLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
+import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListJwtMetadata;
 import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListValidationFailedException;
 import ch.admin.bj.swiyu.core.business.test.*;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
+import ch.admin.bj.swiyu.registry.identifier.IdentifierRegistryConfig;
+import ch.admin.bj.swiyu.registry.identifier.domain.DidEntityRepository;
+import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
 import ch.admin.bj.swiyu.registry.status.StatusRegistryConfig;
 import ch.admin.bj.swiyu.registry.status.domain.StatusListDatastoreEntityRepository;
 import ch.admin.bj.swiyu.registry.status.service.StatusListRegistryService;
+import com.nimbusds.jwt.SignedJWT;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
-import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.unit.DataSize;
-import org.springframework.web.client.RestClient;
 
 /**
  * Example of an integration test for a service class without bootstrapping the whole application.
@@ -66,6 +74,7 @@ import org.springframework.web.client.RestClient;
         DataJpaTestConfiguration.class,
         DataJpaTestKafkaConfiguration.class,
         JsonSchemaConfig.class,
+        IdentifierRegistryConfig.class,
         StatusRegistryConfig.class,
         AuditSupport.class,
         StatusListEntryService.class,
@@ -95,10 +104,6 @@ class StatusListEntryServiceIT {
     @MockitoSpyBean
     StatusListsLimitProperties statusListsLimitProperties;
 
-    @MockitoBean(answers = Answers.RETURNS_DEEP_STUBS)
-    @Qualifier("didResolverClient")
-    RestClient didResolverClient;
-
     @Autowired
     StatusListEntryService statusListEntryService;
 
@@ -112,10 +117,25 @@ class StatusListEntryServiceIT {
     StatusListDatastoreEntityRepository statusListDatastoreEntityRepository;
 
     @Autowired
+    IdentifierDatastoreEntityRepository identifierDatastoreEntityRepository;
+
+    @Autowired
+    DidEntityRepository didEntityRepository;
+
+    @Autowired
     TestEntityManager testEntityManager;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    FeaturesProperties featuresProperties;
 
     @MockitoBean // registers a callback so we can verify the sent message
     JeapKafkaMessageCallback kafkaMsgCallback;
+
+    @MockitoBean // these tests verify the outbox entry and the callback, not the Kafka delivery
+    DeferredMessageSender deferredMessageSender;
 
     // A few tests should skip certain validations
     @MockitoSpyBean
@@ -130,12 +150,19 @@ class StatusListEntryServiceIT {
         when(statusListsLimitProperties.maxSize()).thenReturn(DataSize.ofKilobytes(200));
         when(statusListsLimitProperties.maxAge()).thenReturn(Duration.ofDays(10_000));
 
-        when(
-            didResolverClient.get().uri(startsWith(VALID_STATUS_LIST_ISSUER_A_DID_URL)).retrieve().body(String.class)
-        ).thenReturn(VALID_STATUS_LIST_ISSUER_A_DID_LOG);
-        when(
-            didResolverClient.get().uri(startsWith(VALID_STATUS_LIST_ISSUER_B_DID_URL)).retrieve().body(String.class)
-        ).thenReturn(VALID_STATUS_LIST_ISSUER_B_DID_LOG);
+        IdentifierRegistryTestData.clear(identifierDatastoreEntityRepository, didEntityRepository);
+        IdentifierRegistryTestData.seedDidTdwLog(
+            identifierDatastoreEntityRepository,
+            didEntityRepository,
+            VALID_STATUS_LIST_ISSUER_A_DID,
+            VALID_STATUS_LIST_ISSUER_A_DID_LOG
+        );
+        IdentifierRegistryTestData.seedDidTdwLog(
+            identifierDatastoreEntityRepository,
+            didEntityRepository,
+            VALID_STATUS_LIST_ISSUER_B_DID,
+            VALID_STATUS_LIST_ISSUER_B_DID_LOG
+        );
     }
 
     @Test
@@ -194,7 +221,9 @@ class StatusListEntryServiceIT {
         var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
         var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
         repos.identifierEntry.save(identifierEntry_Initialized(partnerId, VALID_STATUS_LIST_ISSUER_A_DID));
-        reset(kafkaMsgCallback); // reset after create so only the update audit is counted during verifyAuditCommandWasSent
+        // Commit the creation so its audit callback is delivered, then reset so only the update audit is counted
+        commitForCallbackVerification();
+        reset(kafkaMsgCallback);
         // WHEN / THEN
         Assertions.assertDoesNotThrow(() ->
             statusListEntryService.updateStatusListEntry(
@@ -204,6 +233,56 @@ class StatusListEntryServiceIT {
             )
         );
         // check audit
+        verifyAuditCommandWasSent(statusListEntryId.toString());
+    }
+
+    @Test
+    void updateStatusListEntry_legacyEntryWithoutIssuer_succeedsAndStaysEligibleForBackfillWithToggleOff() {
+        // GIVEN a legacy pre-migration entry: uploaded, but no stored metadata yet
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        repos.identifierEntry.save(new IdentifierEntry(DID_ENTRY_ID_FROM_ISSUER_A, partnerId));
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        statusListRegistryService.publishStatusList(statusListEntryId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
+        jdbcTemplate.update(
+            """
+            UPDATE status_list_entry
+            SET upload_count = 1,
+                issued_at = NULL,
+                issuer_identifier_entry_id = NULL
+            WHERE status_registry_entry_id = ?
+            """,
+            statusListEntryId
+        );
+        testEntityManager.clear();
+        // Commit the setup so its audit callback is delivered, then reset so only the update audit is counted
+        commitForCallbackVerification();
+        reset(kafkaMsgCallback);
+
+        // WHEN toggle off, a subsequent upload validates against the old status list
+        var previousToggle = featuresProperties.getEidartfe7688StatusWriteOptimization();
+        featuresProperties.setEidartfe7688StatusWriteOptimization(false);
+        try {
+            Assertions.assertDoesNotThrow(() ->
+                statusListEntryService.updateStatusListEntry(
+                    partnerId,
+                    statusListEntryId,
+                    VALID_STATUS_LIST_VC_FROM_ISSUER_A
+                )
+            );
+        } finally {
+            featuresProperties.setEidartfe7688StatusWriteOptimization(previousToggle);
+        }
+
+        // THEN the core entry is incremented, the registry was published, and the issuer stays for backfill
+        var entry = repos.statusListEntry.findById(statusListEntryId).orElseThrow();
+        assertThat(entry.getUploadCount()).isEqualTo(2);
+        assertThat(entry.getCurrentStatusListJwtMetadata()).isNotNull();
+        assertThat(entry.getCurrentStatusListJwtMetadata().issuerIdentifierEntryId()).isNull();
+        assertThat(entry.getCurrentStatusListJwtMetadata().issuedAt()).isEqualTo(Instant.ofEpochSecond(1747392354L));
+        assertThat(statusListRegistryService.findStatusListVc(statusListEntryId)).contains(
+            VALID_STATUS_LIST_VC_FROM_ISSUER_A
+        );
+        assertThat(statusListEntryService.findStatusRegistryEntryIdsMissingMetadata()).contains(statusListEntryId);
         verifyAuditCommandWasSent(statusListEntryId.toString());
     }
 
@@ -242,7 +321,14 @@ class StatusListEntryServiceIT {
         assertThat(result.getContent()).hasSize(1);
     }
 
+    private void commitForCallbackVerification() {
+        // The onSend callbacks run after transaction commit, so commit before asserting on them
+        repos.commit();
+        repos.startNewTransaction();
+    }
+
     private void verifyAuditCommandWasSent(String auditObjectId) {
+        commitForCallbackVerification();
         var messageCaptor = ArgumentCaptor.forClass(CreateAuditRecordCommand.class);
         verify(kafkaMsgCallback, times(1)).onSend(messageCaptor.capture(), any());
         var msg = messageCaptor.getValue();
@@ -296,8 +382,73 @@ class StatusListEntryServiceIT {
 
         // WHEN / THEN no error
         Assertions.assertDoesNotThrow(() ->
-            statusListValidator.validateStatusListVcV2(entry, VALID_SWISS_PROFILE_STATUS_LIST_VC, null)
+            statusListValidator.validateStatusListVcV2(entry, VALID_SWISS_PROFILE_STATUS_LIST_VC)
         );
+    }
+
+    @Test
+    void updateStatusListEntryV2_storesIssuedAtAndIssuerIdentifierEntryId() throws Exception {
+        // GIVEN
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var metadata = StatusListJwtMetadataParser.parse(SignedJWT.parse(VALID_SWISS_PROFILE_STATUS_LIST_VC));
+        repos.identifierEntry.save(new IdentifierEntry(metadata.issuerIdentifierEntryId(), partnerId));
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        doNothing().when(statusListValidator).checkStatusListCryptoIntegrity(any());
+
+        // WHEN
+        statusListEntryService.updateStatusListEntryV2(
+            partnerId,
+            statusListEntryId,
+            VALID_SWISS_PROFILE_STATUS_LIST_VC
+        );
+
+        // THEN
+        var entry = repos.statusListEntry.findById(statusListEntryId).orElseThrow();
+        assertThat(entry.getUploadCount()).isEqualTo(1);
+        assertThat(entry.getCurrentStatusListJwtMetadata()).isEqualTo(metadata);
+    }
+
+    @Test
+    void updateStatusListEntryV2_secondUploadAdvancesIssuedAtAndKeepsIssuer() throws Exception {
+        // GIVEN
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var firstMetadata = StatusListJwtMetadataParser.parse(SignedJWT.parse(VALID_SWISS_PROFILE_STATUS_LIST_VC));
+        repos.identifierEntry.save(new IdentifierEntry(firstMetadata.issuerIdentifierEntryId(), partnerId));
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        doNothing().when(statusListValidator).checkStatusListCryptoIntegrity(any());
+        statusListEntryService.updateStatusListEntryV2(
+            partnerId,
+            statusListEntryId,
+            VALID_SWISS_PROFILE_STATUS_LIST_VC
+        );
+
+        // WHEN
+        var secondIssuedAt = firstMetadata.issuedAt().plusSeconds(3600);
+        statusListEntryService.updateStatusListEntryV2(
+            partnerId,
+            statusListEntryId,
+            withIssuedAt(VALID_SWISS_PROFILE_STATUS_LIST_VC, secondIssuedAt)
+        );
+
+        // THEN
+        var entry = repos.statusListEntry.findById(statusListEntryId).orElseThrow();
+        assertThat(entry.getUploadCount()).isEqualTo(2);
+        assertThat(entry.getCurrentStatusListJwtMetadata()).isEqualTo(
+            new StatusListJwtMetadata(secondIssuedAt, firstMetadata.issuerIdentifierEntryId())
+        );
+    }
+
+    @Test
+    void statusListEntry_withUnknownIssuerIdentifierEntryId_isRejectedByForeignKey() {
+        // GIVEN an uploaded entry referencing an identifier entry that does not exist
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var entry = new StatusListEntry(UUID.randomUUID(), partnerId);
+        entry.recordInitialUpload(Instant.now(), UUID.randomUUID());
+
+        // WHEN / THEN the database foreign key rejects it
+        assertThatException()
+            .isThrownBy(() -> repos.statusListEntry.saveAndFlush(entry))
+            .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
@@ -349,6 +500,7 @@ class StatusListEntryServiceIT {
         assertThat(deleted).isEmpty();
         assertThat(repos.statusListEntry.findById(entry.getStatusRegistryEntryId())).isPresent();
         assertThat(statusListDatastoreEntityRepository.findById(entry.getStatusRegistryEntryId())).isPresent();
+        commitForCallbackVerification();
         verifyNoInteractions(kafkaMsgCallback);
     }
 
@@ -366,6 +518,7 @@ class StatusListEntryServiceIT {
         // THEN
         assertThat(deleted).isEmpty();
         assertThat(repos.statusListEntry.findById(entry.getStatusRegistryEntryId())).isPresent();
+        commitForCallbackVerification();
         verifyNoInteractions(kafkaMsgCallback);
     }
 
@@ -382,6 +535,7 @@ class StatusListEntryServiceIT {
         // THEN
         assertThat(deleted).isEmpty();
         assertThat(repos.statusListEntry.findById(uploadedEntry.getStatusRegistryEntryId())).isPresent();
+        commitForCallbackVerification();
         verifyNoInteractions(kafkaMsgCallback);
     }
 
@@ -394,6 +548,7 @@ class StatusListEntryServiceIT {
         // THEN
         assertThat(deleted).isEmpty();
         assertThat(repos.statusListEntry.findAll()).isEmpty();
+        commitForCallbackVerification();
         verifyNoInteractions(kafkaMsgCallback);
     }
 
@@ -440,12 +595,27 @@ class StatusListEntryServiceIT {
 
     private StatusListEntry saveEntry(UUID statusRegistryEntryId, UUID partnerId, int uploadCount) {
         var entry = new StatusListEntry(statusRegistryEntryId, partnerId);
-        for (var i = 0; i < uploadCount; i++) {
-            entry.increaseUploadCount();
+        if (uploadCount > 0) {
+            var issuerIdentifierEntryId = UUID.randomUUID();
+            repos.identifierEntry.saveAndFlush(new IdentifierEntry(issuerIdentifierEntryId, partnerId));
+            entry.recordInitialUpload(Instant.now(), issuerIdentifierEntryId);
+            for (var i = 1; i < uploadCount; i++) {
+                entry.recordSubsequentUpload(Instant.now());
+            }
         }
         var saved = repos.statusListEntry.saveAndFlush(entry);
         testEntityManager.clear();
         return saved;
+    }
+
+    private static String withIssuedAt(String jwt, Instant issuedAt) {
+        var parts = jwt.split("\\.");
+        var payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        var updatedPayload = payload.replaceFirst("\"iat\":\\d+", "\"iat\":" + issuedAt.getEpochSecond());
+        var encodedPayload = Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(updatedPayload.getBytes(StandardCharsets.UTF_8));
+        return parts[0] + "." + encodedPayload + "." + parts[2];
     }
 
     private Instant cutOffAfter(StatusListEntry... entries) {
@@ -458,6 +628,7 @@ class StatusListEntryServiceIT {
     }
 
     private void verifyDeletedAudits(List<UUID> expectedIds) {
+        commitForCallbackVerification();
         var messageCaptor = ArgumentCaptor.forClass(CreateAuditRecordCommand.class);
         verify(kafkaMsgCallback, times(expectedIds.size())).onSend(messageCaptor.capture(), any());
         var messages = messageCaptor.getAllValues();

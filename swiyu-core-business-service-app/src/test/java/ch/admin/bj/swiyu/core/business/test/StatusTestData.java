@@ -10,6 +10,7 @@ import lombok.Getter;
 public class StatusTestData {
 
     public static final UUID DID_ENTRY_ID_FROM_ISSUER_A = UUID.fromString("1abc96db-2ade-4b6c-baaf-b4f461cdabed");
+    public static final UUID DID_ENTRY_ID_FROM_ISSUER_B = UUID.fromString("36e273cf-205b-4da1-82dc-caf2b9f097f9");
     public static final UUID VALID_STATUS_LIST_ENTRY_ID_FROM_ISSUER_A = UUID.fromString(
         "f1ac21d7-bd6d-40e3-8e73-be65f101ec9b"
     );
@@ -86,7 +87,7 @@ public class StatusTestData {
 
     public static StatusListEntry statusListEntryUpdated(UUID businessPartnerId) {
         var statusList = new StatusListEntry(UUID.randomUUID(), businessPartnerId);
-        statusList.increaseUploadCount();
+        statusList.recordInitialUpload(java.time.Instant.now(), DID_ENTRY_ID_FROM_ISSUER_A);
         return statusList;
     }
 }

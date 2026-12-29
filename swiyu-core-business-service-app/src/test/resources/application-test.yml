@@ -136,6 +136,11 @@ app:
     demo-data-import:
       # one day: the ITs seed their own data, a long-lived, cached test context must never run the import
       initial-delay: 1d
+    backfill-status-list-entry-metadata:
+      enabled: true
+      # one day: the ITs invoke the job directly, the scheduler must never fire on its own.
+      initial-delay: 1d
+      interval: 1d
   limits:
     identifier:
       default-max-count: 100
@@ -250,4 +255,5 @@ logging:
 features:
   EIDARTFE_754_VC_SCHEMA: true
   EIDARTFE_1220_PROOF_OF_POSSESSION: true
+  EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION: true
 

@@ -200,7 +200,7 @@ class UnprovisionedPartnerCleanupJobIT {
         job.removeUnprovisionedPartners();
 
         // THEN it is not even a candidate, as removing it would fail on the safeguard on every run, and it is kept
-        assertThat(candidates).doesNotContain(partnerId);
+        assertThat(candidates).isEmpty();
         assertThat(repos.businessPartner.findById(partnerId)).isPresent();
         verify(auditPublisher, never()).businessPartnerDeleted(any(), any(), any(), any());
     }

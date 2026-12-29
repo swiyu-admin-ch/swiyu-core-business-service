@@ -130,6 +130,21 @@ public class DidUtil {
     }
 
     /**
+     * Returns whether the given value is a valid DID supported by the DID resolver.
+     */
+    public static boolean isValidDid(String did) {
+        if (did == null || did.isBlank()) {
+            return false;
+        }
+        try (var _ = new Did(did)) {
+            return true;
+        } catch (Exception _) {
+            // The didresolver constructor throws the checked DidResolveException without declaring it in Java.
+            return false;
+        }
+    }
+
+    /**
      * Detects the DID method from the first line of the DIDLog.
      * Throws if neither did:tdw nor did:webvh is found.
      */

@@ -20,6 +20,7 @@ import ch.admin.bit.jeap.audit.record.create.*;
 import ch.admin.bit.jeap.messaging.kafka.interceptor.JeapKafkaMessageCallback;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessage;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageRepository;
+import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.DeferredMessageSender;
 import ch.admin.bj.swiyu.core.business.test.WithExtendedJeapAuthenticationToken;
 import ch.admin.bj.swiyu.core.business.test.container.WithAllTestContainerInitializers;
 import io.micrometer.tracing.Tracer;
@@ -34,8 +35,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * Verifies the audit commands persisted to the transactional outbox.
+ *
+ * <p>jeap-messaging-outbox 19.6.0 invokes {@link JeapKafkaMessageCallback#onSend} only after the
+ * transaction commits. These tests therefore do not use a test-managed {@code @Transactional} that is
+ * rolled back at the end; instead the action runs in a {@link TransactionTemplate} that commits before
+ * the assertions.
+ */
 @ActiveProfiles("test")
 @SpringBootTest
 @EmbeddedKafka
@@ -49,21 +58,29 @@ class AuditPublisherIT {
     @Autowired
     DeferredMessageRepository deferredMessageRepository;
 
+    @Autowired
+    TransactionTemplate transactionTemplate;
+
     @MockitoBean // registers a callback so we can verify the sent message
     JeapKafkaMessageCallback kafkaMsgCallback;
+
+    @MockitoBean // these tests verify the outbox entry and the callback, not the Kafka delivery
+    DeferredMessageSender deferredMessageSender;
 
     @Autowired
     Tracer tracer;
 
     @BeforeEach
     void setUp() {
-        var messages = deferredMessageRepository.findAll();
-        deferredMessageRepository.deleteAllById(
-            messages.stream().map(DeferredMessage::getId).collect(Collectors.toSet())
-        );
+        // DeferredMessageRepository brings no transaction of its own, so cleanup needs a TransactionTemplate
+        transactionTemplate.executeWithoutResult(status -> {
+            var messages = deferredMessageRepository.findAll();
+            deferredMessageRepository.deleteAllById(
+                messages.stream().map(DeferredMessage::getId).collect(Collectors.toSet())
+            );
+        });
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void statusListEntryChanged() {
@@ -101,7 +118,6 @@ class AuditPublisherIT {
         assertThat(getAuditObjectDataValue(msg, "STATUS_LIST_JWT").getValue()).isEqualTo(statusListVc);
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void statusListEntryCreated() {
@@ -142,7 +158,6 @@ class AuditPublisherIT {
         );
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void identifierEntryCreated() {
@@ -181,7 +196,6 @@ class AuditPublisherIT {
         assertThat(getAuditObjectDataJSON(msg, "IDENTIFIER_ENTRY_META").getJsonAsUTF8().toString()).isNotBlank();
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void identifierEntryChanged() {
@@ -228,7 +242,6 @@ class AuditPublisherIT {
         assertThat(getAuditObjectDataValue(msg, "IDENTIFIER_ENTRY_DID_DOC").getValue()).isEqualTo(didLog);
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void identifierEntryDescriptionChanged() {
@@ -276,7 +289,8 @@ class AuditPublisherIT {
     private String executeWithTracing(Runnable r) {
         var span = tracer.nextSpan().start();
         try (var _ = tracer.withSpan(span)) {
-            r.run();
+            // The audit publisher requires a transaction; commit it so the after-commit onSend callback runs
+            transactionTemplate.executeWithoutResult(status -> r.run());
         }
         return span.context().traceId();
     }
@@ -294,7 +308,6 @@ class AuditPublisherIT {
             .orElseThrow();
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void businessPartnerRegistered() {
@@ -322,7 +335,6 @@ class AuditPublisherIT {
         assertThat(getAuditObjectDataJSON(msg, "BUSINESS_PARTNER_DATA").getJsonAsUTF8().toString()).isNotBlank();
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void businessPartnerUpdated() {
@@ -348,7 +360,6 @@ class AuditPublisherIT {
         assertThat(getAuditObjectDataJSON(msg, "BUSINESS_PARTNER_DATA").getJsonAsUTF8().toString()).isNotBlank();
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void trustOnboardingDocumentUploaded() {
@@ -379,7 +390,6 @@ class AuditPublisherIT {
         assertThat(s3AuditData.getObjectReference()).isEqualTo(s3Key);
     }
 
-    @Transactional
     @Test
     @WithExtendedJeapAuthenticationToken
     void trustOnboardingSubmitted() {

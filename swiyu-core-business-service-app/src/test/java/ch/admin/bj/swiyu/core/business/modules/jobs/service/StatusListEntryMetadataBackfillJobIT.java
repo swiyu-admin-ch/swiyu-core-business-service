@@ -7,15 +7,7 @@ import static ch.admin.bj.swiyu.core.business.test.StatusTestData.VALID_STATUS_L
 import static ch.admin.bj.swiyu.core.business.test.StatusTestData.VALID_STATUS_LIST_VC_FROM_ISSUER_A;
 import static ch.admin.bj.swiyu.core.business.test.StatusTestData.VALID_STATUS_LIST_VC_FROM_ISSUER_B;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.verify;
 
-import ch.admin.bit.jeap.audit.transactional.outbox.CreateAuditRecordCommandTransactionOutboxSender;
-import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
-import ch.admin.bj.swiyu.core.business.common.audit.AuditPublisher;
-import ch.admin.bj.swiyu.core.business.common.audit.AuditTrigger;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListJwtMetadata;
@@ -48,8 +40,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @ActiveProfiles("test")
 @SpringBootTest
@@ -82,14 +72,15 @@ class StatusListEntryMetadataBackfillJobIT {
     @Qualifier("statusRegistryDataSource")
     DataSource statusRegistryDataSource;
 
-    @MockitoBean
-    CreateAuditRecordCommandTransactionOutboxSender auditRecordSender;
-
-    @MockitoBean
-    TransactionalOutbox outbox;
-
-    @MockitoSpyBean
-    AuditPublisher auditPublisher;
+    private static String jwt(String kid, String issuer) {
+        var header = Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(("{\"alg\":\"ES256\",\"kid\":\"" + kid + "\"}").getBytes(StandardCharsets.UTF_8));
+        var payload = Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(("{\"iss\":\"" + issuer + "\",\"iat\":1747392354}").getBytes(StandardCharsets.UTF_8));
+        return header + "." + payload + ".c2ln";
+    }
 
     @BeforeEach
     void setUp() {
@@ -142,6 +133,7 @@ class StatusListEntryMetadataBackfillJobIT {
         var fkFailingEntry = createLegacyEntry(partnerId, fkFailingId, 1, null);
 
         var missingId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        createStatusRegistryEntryWithId(missingId);
         var missingEntry = createLegacyEntry(partnerId, missingId, 1, null);
 
         var unparseableId = UUID.fromString("00000000-0000-0000-0000-000000000003");
@@ -171,37 +163,37 @@ class StatusListEntryMetadataBackfillJobIT {
         // WHEN
         job.backfillStatusListEntryMetadata();
 
-        // THEN the valid entry is backfilled after the failing entries, the missing VC entry is hard deleted,
-        // and the remaining entries are left untouched
+        // THEN the valid entry is backfilled after the failing entries and the remaining entries are left untouched
         assertValidEntryBackfilled(validEntry);
-        assertHardDeleted(missingEntry);
-        verify(auditPublisher).statusListEntryDeleted(
-            eq(missingId.toString()),
-            eq("1"),
-            eq(partnerId.toString()),
-            any(),
-            isNull(),
-            any(AuditTrigger.SystemComponent.class)
-        );
+        assertRegistryEntriesStillPresent(validEntry);
+        assertUnchanged(missingEntry);
+        assertRegistryEntryStillPresentWithoutVc(missingEntry);
         assertUnchanged(unparseableEntry);
+        assertRegistryEntriesStillPresent(unparseableEntry);
         assertUnchanged(fkFailingEntry);
+        assertRegistryEntriesStillPresent(fkFailingEntry);
         assertUnchanged(unusedEntry);
+        assertRegistryEntriesStillPresent(unusedEntry);
 
         // WHEN the job runs again, THEN only the still-failing entries are retried and the valid entry stays unchanged
         job.backfillStatusListEntryMetadata();
         assertValidEntryBackfilled(validEntry);
-        assertHardDeleted(missingEntry);
+        assertUnchanged(missingEntry);
+        assertRegistryEntryStillPresentWithoutVc(missingEntry);
         assertUnchanged(unparseableEntry);
+        assertRegistryEntriesStillPresent(unparseableEntry);
         assertUnchanged(fkFailingEntry);
+        assertRegistryEntriesStillPresent(fkFailingEntry);
         assertUnchanged(unusedEntry);
+        assertRegistryEntriesStillPresent(unusedEntry);
     }
 
     @Test
-    void logsValidationDetailsWhenStatusListMetadataCannotBeParsed() {
-        // GIVEN an entry whose stored status list has an unresolvable kid
+    void skipsEntryWhoseKidCannotBeConvertedToDidWithoutLoggingIssuer() {
+        // GIVEN an entry whose stored status list has a kid that cannot be converted to a DID
         var partnerId = repos.businessPartner.saveAndFlush(businessPartnerDefault()).getId();
         seedIssuerIdentifierEntry(partnerId);
-        var invalidKidId = UUID.fromString("00000000-0000-0000-0000-000000000006");
+        var invalidKidId = UUID.fromString("00000000-0000-0000-0000-000000000007");
         createStatusRegistryEntryWithId(invalidKidId);
         storeStatusListVc(invalidKidId, jwt("not-a-did", VALID_STATUS_LIST_ISSUER_A_DID));
         var invalidKidEntry = createLegacyEntry(partnerId, invalidKidId, 1, null);
@@ -217,48 +209,74 @@ class StatusListEntryMetadataBackfillJobIT {
             logger.detachAppender(logAppender);
         }
 
-        // THEN the entry is skipped and the WARN carries the validation exception's additional details
+        // THEN the entry is skipped and the WARN names the kid and the entry, not the issuer claim
         assertUnchanged(invalidKidEntry);
+        assertRegistryEntriesStillPresent(invalidKidEntry);
         assertThat(logAppender.list)
             .filteredOn(event -> event.getLevel() == Level.WARN)
             .extracting(ILoggingEvent::getFormattedMessage)
             .anySatisfy(message ->
                 assertThat(message)
                     .contains(invalidKidId.toString())
-                    .contains("Statuslist VC kid cannot be resolved to an issuer DID.")
+                    .contains("not-a-did")
+                    .contains("skipping metadata backfill")
+                    .doesNotContain(VALID_STATUS_LIST_ISSUER_A_DID)
             );
     }
 
     @Test
-    void hardDeletesEntriesWhoseStatusListVcIssuerIsNotADid() {
-        // GIVEN an entry with a non-DID issuer claim and a valid entry
+    void backfillsEntryWhoseIssuerClaimIsNotADidWhenKidIsValid() {
+        // GIVEN a stored status list with a valid kid and a non-DID issuer claim
         var partnerId = repos.businessPartner.saveAndFlush(businessPartnerDefault()).getId();
         seedIssuerIdentifierEntry(partnerId);
-        var nonDidIssuerId = UUID.fromString("00000000-0000-0000-0000-000000000007");
+        var nonDidIssuerId = UUID.fromString("00000000-0000-0000-0000-000000000008");
         createStatusRegistryEntryWithId(nonDidIssuerId);
-        var nonDidIssuerVc = jwt(VALID_STATUS_LIST_ISSUER_A_KID, "not-a-did");
-        storeStatusListVc(nonDidIssuerId, nonDidIssuerVc);
-        var nonDidIssuerEntry = createLegacyEntry(partnerId, nonDidIssuerId, 2, null);
-
-        var validId = UUID.fromString("00000000-0000-0000-0000-000000000008");
-        createStatusRegistryEntryWithId(validId);
-        statusListRegistryService.publishStatusList(validId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
-        var validEntry = createLegacyEntry(partnerId, validId, 1, null);
+        storeStatusListVc(nonDidIssuerId, jwt(VALID_STATUS_LIST_ISSUER_A_KID, "not-a-did"));
+        var entry = createLegacyEntry(partnerId, nonDidIssuerId, 1, null);
 
         // WHEN
         job.backfillStatusListEntryMetadata();
 
-        // THEN the non-DID issuer entry is hard deleted and audited, the valid entry is backfilled
-        assertHardDeleted(nonDidIssuerEntry);
-        verify(auditPublisher).statusListEntryDeleted(
-            eq(nonDidIssuerId.toString()),
-            eq("2"),
-            eq(partnerId.toString()),
-            any(),
-            eq(nonDidIssuerVc),
-            any(AuditTrigger.SystemComponent.class)
+        // THEN the entry is backfilled from the kid, proving the issuer claim is not validated
+        assertValidEntryBackfilled(entry);
+        assertRegistryEntriesStillPresent(entry);
+    }
+
+    @Test
+    void logsValidationDetailsWhenStatusListMetadataCannotBeParsed() {
+        // GIVEN an entry whose stored status list has a supported DID without an identifier-entry UUID
+        var partnerId = repos.businessPartner.saveAndFlush(businessPartnerDefault()).getId();
+        seedIssuerIdentifierEntry(partnerId);
+        var invalidStatusRegistryEntryId = UUID.fromString("00000000-0000-0000-0000-000000000006");
+        createStatusRegistryEntryWithId(invalidStatusRegistryEntryId);
+        storeStatusListVc(
+            invalidStatusRegistryEntryId,
+            jwt("did:webvh:QmTest:example.com#assert-key-01", VALID_STATUS_LIST_ISSUER_A_DID)
         );
-        assertValidEntryBackfilled(validEntry);
+        var invalidKidEntry = createLegacyEntry(partnerId, invalidStatusRegistryEntryId, 1, null);
+
+        var logger = (Logger) LoggerFactory.getLogger(StatusListEntryService.class);
+        var logAppender = new ListAppender<ILoggingEvent>();
+        logAppender.start();
+        logger.addAppender(logAppender);
+        try {
+            // WHEN
+            job.backfillStatusListEntryMetadata();
+        } finally {
+            logger.detachAppender(logAppender);
+        }
+
+        // THEN the entry is skipped and the WARN carries the validation exception's additional details
+        assertUnchanged(invalidKidEntry);
+        assertRegistryEntriesStillPresent(invalidKidEntry);
+        assertThat(logAppender.list)
+            .filteredOn(event -> event.getLevel() == Level.WARN)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .anySatisfy(message ->
+                assertThat(message)
+                    .contains(invalidStatusRegistryEntryId.toString())
+                    .contains("Statuslist VC issuer is not a valid business partner.")
+            );
     }
 
     private void assertValidEntryBackfilled(StatusListEntry entry) {
@@ -279,10 +297,16 @@ class StatusListEntryMetadataBackfillJobIT {
         }
     }
 
-    private void assertHardDeleted(StatusListEntry entry) {
-        assertThat(repos.statusListEntry.findById(entry.getStatusRegistryEntryId())).isEmpty();
-        assertThat(statusListDatastoreEntityRepository.findById(entry.getStatusRegistryEntryId())).isEmpty();
-        assertThat(vcEntityRepository.findByBase_Id(entry.getStatusRegistryEntryId())).isEmpty();
+    private void assertRegistryEntriesStillPresent(StatusListEntry entry) {
+        var id = entry.getStatusRegistryEntryId();
+        assertThat(statusListDatastoreEntityRepository.findById(id)).isPresent();
+        assertThat(vcEntityRepository.findByBase_Id(id)).isNotEmpty();
+    }
+
+    private void assertRegistryEntryStillPresentWithoutVc(StatusListEntry entry) {
+        var id = entry.getStatusRegistryEntryId();
+        assertThat(statusListDatastoreEntityRepository.findById(id)).isPresent();
+        assertThat(vcEntityRepository.findByBase_Id(id)).isEmpty();
     }
 
     private void storeStatusListVc(UUID statusRegistryEntryId, String rawVc) {
@@ -290,16 +314,6 @@ class StatusListEntryMetadataBackfillJobIT {
         vcEntityRepository.saveAndFlush(
             new VcEntity(base, VcType.TokenStatusListJWT, rawVc, "{}", "TEST.DATAURL/" + statusRegistryEntryId + ".jwt")
         );
-    }
-
-    private static String jwt(String kid, String issuer) {
-        var header = Base64.getUrlEncoder()
-            .withoutPadding()
-            .encodeToString(("{\"alg\":\"ES256\",\"kid\":\"" + kid + "\"}").getBytes(StandardCharsets.UTF_8));
-        var payload = Base64.getUrlEncoder()
-            .withoutPadding()
-            .encodeToString(("{\"iss\":\"" + issuer + "\",\"iat\":1747392354}").getBytes(StandardCharsets.UTF_8));
-        return header + "." + payload + ".c2ln";
     }
 
     private void createStatusRegistryEntryWithId(UUID statusRegistryEntryId) {

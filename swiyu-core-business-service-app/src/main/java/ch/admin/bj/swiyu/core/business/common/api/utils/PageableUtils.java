@@ -28,10 +28,48 @@ public class PageableUtils {
         Pageable pageable,
         Map<String, String> sortFieldRemappings
     ) {
-        // Get all fields of the class TrustOnboardingSubmissionD
+        // Get all fields of the DTO
         var allowedSortFields = Arrays.stream(dtoSource.getRecordComponents()).map(RecordComponent::getName).toList();
 
         // filter Pageable for invalid sort fields to not fail them silently
+        validateSortFields(pageable, entityTarget, allowedSortFields);
+
+        // Map Pageable fields to actual DB entities
+        List<Sort.Order> updatedSort = pageable
+            .getSort()
+            .stream()
+            .map(order -> mapSortOrder(order, sortFieldRemappings))
+            .toList();
+
+        // Copy Pageable details over as a Pageable is immutable
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(updatedSort));
+    }
+
+    /**
+     * Variant for DTOs that are not {@link ListItemDto}s: the caller passes the allowed sortable DTO fields and
+     * their mapping to entity paths explicitly, so unsupported fields are rejected instead of failing in JPA.
+     */
+    public static <T> Pageable toDbPageableFromUserPageable(
+        Class<T> entityTarget,
+        Pageable pageable,
+        Map<String, String> sortFieldRemappings
+    ) {
+        validateSortFields(pageable, entityTarget, sortFieldRemappings.keySet().stream().toList());
+
+        List<Sort.Order> updatedSort = pageable
+            .getSort()
+            .stream()
+            .map(order -> new Sort.Order(order.getDirection(), sortFieldRemappings.get(order.getProperty())))
+            .toList();
+
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(updatedSort));
+    }
+
+    private static <T> void validateSortFields(
+        Pageable pageable,
+        Class<T> entityTarget,
+        List<String> allowedSortFields
+    ) {
         pageable
             .getSort()
             .stream()
@@ -48,16 +86,6 @@ public class PageableUtils {
                     null
                 );
             });
-
-        // Map Pageable fields to actual DB entities
-        List<Sort.Order> updatedSort = pageable
-            .getSort()
-            .stream()
-            .map(order -> mapSortOrder(order, sortFieldRemappings))
-            .toList();
-
-        // Copy Pageable details over as a Pageable is immutable
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(updatedSort));
     }
 
     private static Sort.Order mapSortOrder(Sort.Order order, Map<String, String> sortFieldRemappings) {

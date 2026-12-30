@@ -440,7 +440,8 @@ public class ArchitectureTest {
             "BusinessPartnerInternalV2Controller.allowHardDelete",
             "BusinessPartnerInternalDevopsController.syncAllBusinessPartners",
             "BusinessPartnerInternalDevopsController.syncBusinessPartner",
-            "StatusInternalDevopsController.deleteUnusedStatusListByBusinessPartner"
+            "StatusInternalDevopsController.deleteUnusedStatusListByBusinessPartner",
+            "StatusInternalDevopsController.hardDeleteStatusListEntry"
         );
 
         private static DescribedPredicate<JavaMethod> areWriteEndpoints() {

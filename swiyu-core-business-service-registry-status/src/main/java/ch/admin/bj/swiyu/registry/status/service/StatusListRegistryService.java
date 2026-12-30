@@ -12,16 +12,21 @@ import static java.util.stream.Collectors.toMap;
 
 import ch.admin.bj.swiyu.registry.status.StatusRegistryProperties;
 import ch.admin.bj.swiyu.registry.status.api.DatastoreEntityResponseDto;
+import ch.admin.bj.swiyu.registry.status.api.StatusListRegistryMetadataDto;
+import ch.admin.bj.swiyu.registry.status.api.StatusListVcMetadataDto;
 import ch.admin.bj.swiyu.registry.status.api.VcEntityResponseDto;
 import ch.admin.bj.swiyu.registry.status.common.exception.StatusListNotFoundException;
 import ch.admin.bj.swiyu.registry.status.common.exception.StatusListNotReadyException;
 import ch.admin.bj.swiyu.registry.status.domain.*;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -87,6 +92,61 @@ public class StatusListRegistryService {
         return vcEntityRepository
             .findByBase_IdAndVcType(datastoreEntityId, VcType.TokenStatusListJWT)
             .map(VcEntity::getRawVc);
+    }
+
+    /** Returns the datastore and VC metadata of a status list, or empty if the datastore entry does not exist. */
+    @Transactional(readOnly = true, transactionManager = STATUS_REGISTRY_TX_MANAGER)
+    public Optional<StatusListRegistryMetadataDto> findStatusListMetadata(UUID datastoreEntityId) {
+        return statusListDatastoreEntityRepository
+            .findById(datastoreEntityId)
+            .map(datastoreEntity ->
+                toStatusListRegistryMetadataDto(
+                    datastoreEntity,
+                    getAllVcMetadata(datastoreEntityId, vcEntityRepository.findByBase_Id(datastoreEntityId))
+                )
+            );
+    }
+
+    /**
+     * Returns the datastore and VC metadata for the given datastore entry ids; ids without a datastore entry are
+     * omitted from the result.
+     */
+    @Transactional(readOnly = true, transactionManager = STATUS_REGISTRY_TX_MANAGER)
+    public Map<UUID, StatusListRegistryMetadataDto> findStatusListMetadata(Collection<UUID> datastoreEntityIds) {
+        if (datastoreEntityIds.isEmpty()) {
+            return Map.of();
+        }
+        var vcEntitiesByBaseId = vcEntityRepository
+            .findByBase_IdIn(datastoreEntityIds)
+            .stream()
+            .collect(Collectors.groupingBy(vcEntity -> vcEntity.getBase().getId()));
+        return statusListDatastoreEntityRepository
+            .findAllById(datastoreEntityIds)
+            .stream()
+            .collect(
+                toMap(StatusListDatastoreEntity::getId, entity ->
+                    toStatusListRegistryMetadataDto(
+                        entity,
+                        getAllVcMetadata(entity.getId(), vcEntitiesByBaseId.getOrDefault(entity.getId(), List.of()))
+                    )
+                )
+            );
+    }
+
+    private List<StatusListVcMetadataDto> getAllVcMetadata(UUID datastoreEntityId, List<VcEntity> vcEntities) {
+        var result = new ArrayList<StatusListVcMetadataDto>();
+        for (VcType type : VcType.values()) {
+            var vcEntity = vcEntities
+                .stream()
+                .filter(e -> e.getVcType() == type)
+                .findFirst();
+            if (vcEntity.isPresent()) {
+                result.add(toStatusListVcMetadataDto(vcEntity.get()));
+            } else {
+                result.add(toNotConfiguredVcMetadataDto(type, buildReadUri(datastoreEntityId)));
+            }
+        }
+        return result;
     }
 
     @Transactional(transactionManager = STATUS_REGISTRY_TX_MANAGER)

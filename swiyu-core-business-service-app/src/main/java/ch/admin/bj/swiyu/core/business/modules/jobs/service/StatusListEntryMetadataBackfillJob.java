@@ -27,7 +27,7 @@ public class StatusListEntryMetadataBackfillJob {
     )
     @SchedulerLock(name = "BackfillStatusListEntryMetadata")
     public void backfillStatusListEntryMetadata() {
-        log.debug("Triggering job to backfill status list entry metadata.");
+        log.info("Triggering job to backfill status list entry metadata.");
         var previousAuthentication = SecurityContextHolder.getContext().getAuthentication();
         try {
             SystemUserAuthenticationSupport.setSystemSecurityContext();
@@ -37,13 +37,11 @@ public class StatusListEntryMetadataBackfillJob {
                     if (statusListEntryService.backfillStatusListEntryMetadata(id)) {
                         updated++;
                     }
-                } catch (RuntimeException e) {
+                } catch (Exception e) {
                     log.warn("Failed to backfill metadata for status list entry '{}': {}", id, e.getMessage(), e);
                 }
             }
-            if (updated > 0) {
-                log.info("Backfilled metadata for {} status list entries.", updated);
-            }
+            log.info("Backfilled metadata for {} status list entries.", updated);
         } finally {
             SecurityContextHolder.getContext().setAuthentication(previousAuthentication);
         }

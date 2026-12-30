@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.30.17
+
+### Added
+
+- DevOps endpoint `DELETE /api/v1/internal/devops/status/status-list-entries/{statusRegistryEntryId}`
+  to hard delete a status list, removing its stored metadata and its status list registry data; requires
+  the `status` `delete` permission and is idempotent. It is disabled by default and must be enabled with
+  the `FEATURE_DEVOPS_STATUSLIST_DELETE` feature flag (disabled returns 404 without deleting anything).
+- DevOps endpoint `GET /api/v1/internal/devops/status/status-list-entries/{statusRegistryEntryId}`
+  to read the management metadata and, if present, the status list registry metadata of a status list; requires
+  the `status` `read` permission and returns 404 for an unknown status list entry.
+- DevOps endpoint `GET /api/v1/internal/devops/status/status-list-entries` to read a page of status list entries
+  with their management metadata and, if present, their status list registry metadata; requires the `status`
+  `read` permission and supports `page`, `size` and `sort` parameters.
+
+## 4.30.16
+
+### Fixed
+
+- Override org.apache.httpcomponents.client5:httpclient5 to 5.6.6 to remediate SNYK-JAVA-ORGAPACHEHTTPCOMPONENTSCLIENT5-24872700 and SNYK-JAVA-ORGAPACHEHTTPCOMPONENTSCLIENT5-24872755 (critical)
+
+## 4.30.15
+
+### Fixed
+
+- The status list entry metadata backfill now skips entries whose stored status list VC is missing or whose status list
+  VC `kid` does not resolve to a supported DID, logs warnings including validation error details, and no longer hard
+  deletes or audits those entries. A non-DID `iss` claim is no longer checked.
+
 ## 4.30.14
 
 ### Changed

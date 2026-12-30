@@ -3,6 +3,7 @@ package ch.admin.bj.swiyu.core.business.common.did;
 import ch.admin.bj.swiyu.core.business.common.exceptions.DidDeactivatedException;
 import ch.admin.eid.did_sidekicks.DidDoc;
 import ch.admin.eid.didresolver.Did;
+import ch.admin.eid.didresolver.DidKt;
 import ch.admin.eid.didresolver.DidResolveException;
 import jakarta.validation.constraints.NotNull;
 import java.net.MalformedURLException;
@@ -141,6 +142,22 @@ public class DidUtil {
         } catch (Exception _) {
             // The didresolver constructor throws the checked DidResolveException without declaring it in Java.
             return false;
+        }
+    }
+
+    /**
+     * Extracts the DID from an absolute key id (kid), e.g. {@code did:webvh:...#assert-key-01}.
+     *
+     * @throws IllegalArgumentException if the key id is null, blank or cannot be converted to a DID
+     */
+    public static String getDidFromKid(String keyId) {
+        if (keyId == null || keyId.isBlank()) {
+            throw new IllegalArgumentException("Key id cannot be converted to DID.");
+        }
+        try (var did = DidKt.getDidFromAbsoluteKid(keyId)) {
+            return did.asString();
+        } catch (DidResolveException | IllegalArgumentException e) {
+            throw new IllegalArgumentException("Key id cannot be converted to DID.", e);
         }
     }
 

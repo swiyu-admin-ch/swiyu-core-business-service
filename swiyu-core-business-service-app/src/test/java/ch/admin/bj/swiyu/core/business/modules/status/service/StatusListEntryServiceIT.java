@@ -1,5 +1,6 @@
 package ch.admin.bj.swiyu.core.business.modules.status.service;
 
+import static ch.admin.bj.swiyu.core.business.common.audit.AuditEventDataKey.BUSINESS_PARTNER_ID;
 import static ch.admin.bj.swiyu.core.business.test.BusinessEntityTestData.businessPartnerDefault;
 import static ch.admin.bj.swiyu.core.business.test.IdentifierTestData.identifierEntry_Initialized;
 import static ch.admin.bj.swiyu.core.business.test.StatusTestData.*;
@@ -19,7 +20,9 @@ import ch.admin.bj.swiyu.core.business.common.config.JsonSchemaConfig;
 import ch.admin.bj.swiyu.core.business.common.did.CryptoIntegrityValidator;
 import ch.admin.bj.swiyu.core.business.common.did.DidPublicKeyLoader;
 import ch.admin.bj.swiyu.core.business.common.email.EmailCommandPublisher;
+import ch.admin.bj.swiyu.core.business.common.exceptions.InvalidPaginationApiException;
 import ch.admin.bj.swiyu.core.business.common.exceptions.ObjectCountLimitApiException;
+import ch.admin.bj.swiyu.core.business.common.exceptions.ResourceNotFoundException;
 import ch.admin.bj.swiyu.core.business.common.features.FeaturesProperties;
 import ch.admin.bj.swiyu.core.business.modules.identifier.config.IdentifierSchemaConfig;
 import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierEntry;
@@ -27,7 +30,9 @@ import ch.admin.bj.swiyu.core.business.modules.identifier.domain.IdentifierValid
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryMapper;
 import ch.admin.bj.swiyu.core.business.modules.identifier.service.IdentifierEntryService;
 import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartnerService;
+import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListDatastoreStatusDto;
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryDto;
+import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryMetadataDto;
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListSchemaConfig;
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListsLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
@@ -40,13 +45,16 @@ import ch.admin.bj.swiyu.registry.identifier.domain.DidEntityRepository;
 import ch.admin.bj.swiyu.registry.identifier.domain.IdentifierDatastoreEntityRepository;
 import ch.admin.bj.swiyu.registry.status.StatusRegistryConfig;
 import ch.admin.bj.swiyu.registry.status.domain.StatusListDatastoreEntityRepository;
+import ch.admin.bj.swiyu.registry.status.domain.VcEntityRepository;
 import ch.admin.bj.swiyu.registry.status.service.StatusListRegistryService;
 import com.nimbusds.jwt.SignedJWT;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
@@ -57,6 +65,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
@@ -115,6 +124,9 @@ class StatusListEntryServiceIT {
 
     @Autowired
     StatusListDatastoreEntityRepository statusListDatastoreEntityRepository;
+
+    @Autowired
+    VcEntityRepository vcEntityRepository;
 
     @Autowired
     IdentifierDatastoreEntityRepository identifierDatastoreEntityRepository;
@@ -479,7 +491,9 @@ class StatusListEntryServiceIT {
         assertThat(statusListDatastoreEntityRepository.findById(oldUnusedA.getStatusRegistryEntryId())).isEmpty();
         assertThat(statusListDatastoreEntityRepository.findById(oldUnusedB.getStatusRegistryEntryId())).isEmpty();
         // deletion audit published for every deleted entry
-        verifyDeletedAudits(List.of(oldUnusedA.getStatusRegistryEntryId(), oldUnusedB.getStatusRegistryEntryId()));
+        verifyDeletedAudits(
+            Map.of(oldUnusedA.getStatusRegistryEntryId(), partnerA, oldUnusedB.getStatusRegistryEntryId(), partnerB)
+        );
     }
 
     @Test
@@ -581,7 +595,195 @@ class StatusListEntryServiceIT {
         assertThat(statusListDatastoreEntityRepository.findById(oldUnusedA1.getStatusRegistryEntryId())).isEmpty();
         assertThat(statusListDatastoreEntityRepository.findById(oldUnusedA2.getStatusRegistryEntryId())).isEmpty();
         assertThat(statusListDatastoreEntityRepository.findById(oldUnusedB.getStatusRegistryEntryId())).isPresent();
-        verifyDeletedAudits(List.of(oldUnusedA1.getStatusRegistryEntryId(), oldUnusedA2.getStatusRegistryEntryId()));
+        verifyDeletedAudits(
+            Map.of(oldUnusedA1.getStatusRegistryEntryId(), partnerA, oldUnusedA2.getStatusRegistryEntryId(), partnerA)
+        );
+    }
+
+    @Test
+    void hardDeleteStatusListEntry_deletesUploadedEntryMetadataAndRegistryAndAudits() {
+        // GIVEN an uploaded status list of a non-default partner with metadata in core and data in the status registry
+        var partnerId = repos.businessPartner.save(BusinessEntityTestData.businessPartnerB()).getId();
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        statusListRegistryService.publishStatusList(statusListEntryId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
+        var issuerIdentifierEntryId = UUID.randomUUID();
+        repos.identifierEntry.saveAndFlush(new IdentifierEntry(issuerIdentifierEntryId, partnerId));
+        var entry = repos.statusListEntry.findById(statusListEntryId).orElseThrow();
+        entry.recordInitialUpload(Instant.ofEpochSecond(1747392354L), issuerIdentifierEntryId);
+        repos.statusListEntry.saveAndFlush(entry);
+        testEntityManager.clear();
+        commitForCallbackVerification();
+        reset(kafkaMsgCallback);
+
+        // WHEN
+        statusListEntryService.hardDeleteStatusListEntry(statusListEntryId);
+
+        // THEN the core entry and the registry data are gone and the deletion was audited
+        assertThat(repos.statusListEntry.findById(statusListEntryId)).isEmpty();
+        assertThat(statusListDatastoreEntityRepository.findById(statusListEntryId)).isEmpty();
+        assertThat(vcEntityRepository.findByBase_Id(statusListEntryId)).isEmpty();
+        verifyDeletedAudits(Map.of(statusListEntryId, partnerId));
+    }
+
+    @Test
+    void hardDeleteStatusListEntry_isIdempotent() {
+        // GIVEN an unused status list entry
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var entry = saveEntryWithRegistry(partnerId, 0);
+        statusListEntryService.hardDeleteStatusListEntry(entry.getStatusRegistryEntryId());
+
+        // WHEN called again
+        Assertions.assertDoesNotThrow(() ->
+            statusListEntryService.hardDeleteStatusListEntry(entry.getStatusRegistryEntryId())
+        );
+
+        // THEN the entry stays deleted and was audited only once
+        assertThat(repos.statusListEntry.findById(entry.getStatusRegistryEntryId())).isEmpty();
+        verifyDeletedAudits(Map.of(entry.getStatusRegistryEntryId(), partnerId));
+    }
+
+    @Test
+    void hardDeleteStatusListEntry_unknownEntry_isNoOpWithoutAudit() {
+        // WHEN / THEN deleting an unknown entry succeeds without auditing anything
+        Assertions.assertDoesNotThrow(() -> statusListEntryService.hardDeleteStatusListEntry(UUID.randomUUID()));
+        commitForCallbackVerification();
+        verifyNoInteractions(kafkaMsgCallback);
+    }
+
+    @Test
+    void getStatusListEntryMetadata_returnsManagementAndRegistryMetadata() {
+        // GIVEN an uploaded status list with metadata in core and data in the status registry
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        statusListRegistryService.publishStatusList(statusListEntryId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
+        var issuerIdentifierEntryId = UUID.randomUUID();
+        repos.identifierEntry.saveAndFlush(new IdentifierEntry(issuerIdentifierEntryId, partnerId));
+        var entry = repos.statusListEntry.findById(statusListEntryId).orElseThrow();
+        entry.recordInitialUpload(Instant.ofEpochSecond(1747392354L), issuerIdentifierEntryId);
+        repos.statusListEntry.saveAndFlush(entry);
+
+        // WHEN
+        var metadata = statusListEntryService.getStatusListEntryMetadata(statusListEntryId);
+
+        // THEN management metadata
+        assertThat(metadata.statusRegistryEntryId()).isEqualTo(statusListEntryId);
+        assertThat(metadata.businessEntityId()).isEqualTo(partnerId);
+        assertThat(metadata.uploadCount()).isEqualTo(1);
+        assertThat(metadata.currentStatusListJwtMetadata()).isNotNull();
+        assertThat(metadata.currentStatusListJwtMetadata().issuedAt()).isEqualTo(Instant.ofEpochSecond(1747392354L));
+        assertThat(metadata.currentStatusListJwtMetadata().issuerIdentifierEntryId()).isEqualTo(
+            issuerIdentifierEntryId
+        );
+        assertThat(metadata.createdAt()).isNotNull();
+        assertThat(metadata.lastModifiedAt()).isNotNull();
+        // THEN registry metadata
+        assertThat(metadata.registry()).isNotNull();
+        assertThat(metadata.registry().id()).isEqualTo(statusListEntryId);
+        assertThat(metadata.registry().status().name()).isEqualTo("ACTIVE");
+        assertThat(metadata.registry().createdAt()).isNotNull();
+        assertThat(metadata.registry().lastModifiedAt()).isNotNull();
+        assertThat(metadata.registry().vcs()).hasSize(1);
+        var vcMetadata = metadata.registry().vcs().getFirst();
+        assertThat(vcMetadata.vcType()).isEqualTo("TokenStatusListJWT");
+        assertThat(vcMetadata.isConfigured()).isTrue();
+        assertThat(vcMetadata.readUri()).isEqualTo("TEST.DATAURL/%s.jwt".formatted(statusListEntryId));
+    }
+
+    @Test
+    void getStatusListEntryMetadata_missingRegistryEntry_returnsNullRegistry() {
+        // GIVEN a management entry without a registry entry and without upload metadata
+        var partnerId = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var statusListEntryId = statusListEntryService.createStatusListEntry(partnerId).id();
+        statusListRegistryService.hardDelete(List.of(statusListEntryId));
+
+        // WHEN
+        var metadata = statusListEntryService.getStatusListEntryMetadata(statusListEntryId);
+
+        // THEN
+        assertThat(metadata.statusRegistryEntryId()).isEqualTo(statusListEntryId);
+        assertThat(metadata.businessEntityId()).isEqualTo(partnerId);
+        assertThat(metadata.uploadCount()).isZero();
+        assertThat(metadata.currentStatusListJwtMetadata()).isNull();
+        assertThat(metadata.registry()).isNull();
+    }
+
+    @Test
+    void getStatusListEntryMetadata_unknownEntry_throwsNotFound() {
+        // WHEN / THEN
+        assertThatException()
+            .isThrownBy(() -> statusListEntryService.getStatusListEntryMetadata(UUID.randomUUID()))
+            .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getPagedStatusListEntryMetadata_returnsPageAcrossPartnersWithMetadata() {
+        // GIVEN three entries across two partners: one published, one setup, one without registry entry
+        var partnerA = repos.businessPartner.save(businessPartnerDefault()).getId();
+        var partnerB = repos.businessPartner.save(BusinessEntityTestData.businessPartnerB()).getId();
+        var publishedEntryId = statusListEntryService.createStatusListEntry(partnerA).id();
+        statusListRegistryService.publishStatusList(publishedEntryId, VALID_STATUS_LIST_VC_FROM_ISSUER_A);
+        var setupEntryId = statusListEntryService.createStatusListEntry(partnerB).id();
+        var missingRegistryEntryId = statusListEntryService.createStatusListEntry(partnerA).id();
+        statusListRegistryService.hardDelete(List.of(missingRegistryEntryId));
+        var sort = Sort.by(Sort.Direction.ASC, "statusRegistryEntryId");
+
+        // WHEN
+        var firstPage = statusListEntryService.getPagedStatusListEntryMetadata(PageRequest.of(0, 2, sort));
+        var secondPage = statusListEntryService.getPagedStatusListEntryMetadata(PageRequest.of(1, 2, sort));
+        var sortedByCreatedAt = statusListEntryService.getPagedStatusListEntryMetadata(
+            PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"))
+        );
+        assertThat(sortedByCreatedAt.getTotalElements()).isEqualTo(3);
+
+        // THEN pagination
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.getNumber()).isZero();
+        assertThat(firstPage.getSize()).isEqualTo(2);
+        assertThat(firstPage.getContent()).hasSize(2);
+        assertThat(secondPage.getContent()).hasSize(1);
+        var allMetadata = new ArrayList<>(firstPage.getContent());
+        allMetadata.addAll(secondPage.getContent());
+        assertThat(allMetadata)
+            .extracting(StatusListEntryMetadataDto::statusRegistryEntryId)
+            .containsExactlyInAnyOrder(publishedEntryId, setupEntryId, missingRegistryEntryId);
+
+        // THEN metadata content
+        var published = metadataOf(allMetadata, publishedEntryId);
+        assertThat(published.businessEntityId()).isEqualTo(partnerA);
+        assertThat(published.createdAt()).isNotNull();
+        assertThat(published.lastModifiedAt()).isNotNull();
+        assertThat(published.registry()).isNotNull();
+        assertThat(published.registry().status()).isEqualTo(StatusListDatastoreStatusDto.ACTIVE);
+        assertThat(published.registry().vcs().getFirst().isConfigured()).isTrue();
+        var setup = metadataOf(allMetadata, setupEntryId);
+        assertThat(setup.registry()).isNotNull();
+        assertThat(setup.registry().status()).isEqualTo(StatusListDatastoreStatusDto.SETUP);
+        assertThat(setup.registry().vcs().getFirst().isConfigured()).isFalse();
+        assertThat(setup.registry().vcs().getFirst().readUri()).isEqualTo(
+            "TEST.DATAURL/%s.jwt".formatted(setupEntryId)
+        );
+        assertThat(metadataOf(allMetadata, missingRegistryEntryId).registry()).isNull();
+    }
+
+    @Test
+    void getPagedStatusListEntryMetadata_unsupportedSortField_throwsInvalidPagination() {
+        // WHEN / THEN unknown and non-entity-path DTO fields are rejected as invalid pagination
+        for (var field : List.of("unknownField", "registry", "currentStatusListJwtMetadata")) {
+            assertThatException()
+                .isThrownBy(() ->
+                    statusListEntryService.getPagedStatusListEntryMetadata(PageRequest.of(0, 10, Sort.by(field)))
+                )
+                .isInstanceOf(InvalidPaginationApiException.class);
+        }
+    }
+
+    private static StatusListEntryMetadataDto metadataOf(List<StatusListEntryMetadataDto> metadata, UUID id) {
+        return metadata
+            .stream()
+            .filter(entry -> entry.statusRegistryEntryId().equals(id))
+            .findFirst()
+            .orElseThrow();
     }
 
     private StatusListEntry saveEntryWithRegistry(UUID partnerId, int uploadCount) {
@@ -627,15 +829,21 @@ class StatusListEntryServiceIT {
             .plusSeconds(1);
     }
 
-    private void verifyDeletedAudits(List<UUID> expectedIds) {
+    private void verifyDeletedAudits(Map<UUID, UUID> expectedIdToBusinessPartnerId) {
         commitForCallbackVerification();
         var messageCaptor = ArgumentCaptor.forClass(CreateAuditRecordCommand.class);
-        verify(kafkaMsgCallback, times(expectedIds.size())).onSend(messageCaptor.capture(), any());
+        verify(kafkaMsgCallback, times(expectedIdToBusinessPartnerId.size())).onSend(messageCaptor.capture(), any());
         var messages = messageCaptor.getAllValues();
         assertThat(messages)
             .extracting(m -> m.getPayload().getAuditedData().getId())
-            .containsExactlyInAnyOrderElementsOf(expectedIds.stream().map(UUID::toString).toList());
+            .containsExactlyInAnyOrderElementsOf(
+                expectedIdToBusinessPartnerId.keySet().stream().map(UUID::toString).toList()
+            );
         assertThat(messages).allSatisfy(msg -> {
+            var auditedObjectId = msg.getPayload().getAuditedData().getId();
+            assertThat(getEventDataByKey(msg, BUSINESS_PARTNER_ID.getKey())).isEqualTo(
+                expectedIdToBusinessPartnerId.get(UUID.fromString(auditedObjectId)).toString()
+            );
             assertThat(msg.getPayload().getEvent().getType()).isEqualTo(AuditEventType.DELETED);
             assertThat(msg.getPayload().getEvent().getContext().getUseCase()).isEqualTo(
                 AuditUseCase.STATUS_LIST_DELETED.name()
@@ -645,5 +853,17 @@ class StatusListEntryServiceIT {
                 "http://localhost/auth"
             );
         });
+    }
+
+    private static String getEventDataByKey(CreateAuditRecordCommand message, String key) {
+        return message
+            .getPayload()
+            .getEvent()
+            .getEventData()
+            .stream()
+            .filter(d -> d.getKey().equals(key))
+            .findFirst()
+            .orElseThrow()
+            .getValue();
     }
 }

@@ -25,6 +25,9 @@ public final class FeaturesProperties {
     @NotNull
     private Boolean eidartfe7688StatusWriteOptimization;
 
+    @NotNull
+    private Boolean devopsStatusListDelete;
+
     @PostConstruct
     public void logFeatureFlags() {
         log.info(
@@ -33,12 +36,14 @@ public final class FeaturesProperties {
               EIDARTFE_754_VC_SCHEMA:{},
               EIDARTFE_1220_PROOF_OF_POSSESSION:{},
               EIDARTFE_1204_TRUST_ADD_DIDS:{},
-              EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION:{}
+              EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION:{},
+              DEVOPS_STATUSLIST_DELETE:{}
             """,
             eidartfe754VcSchema,
             eidartfe1220ProofOfPossession,
             eidartfe1204TrustAddDids,
-            eidartfe7688StatusWriteOptimization
+            eidartfe7688StatusWriteOptimization,
+            devopsStatusListDelete
         );
     }
 }

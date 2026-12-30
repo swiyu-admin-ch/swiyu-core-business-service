@@ -332,3 +332,5 @@ features:
   EIDARTFE_1204_TRUST_ADD_DIDS: ${FEATURES_EIDARTFE_1204_TRUST_ADD_DIDS:false}
   # Enable only after StatusListEntryMetadataBackfillJob has completed: validation fails closed when metadata is missing.
   EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION: ${FEATURES_EIDARTFE_7688_STATUS_WRITE_OPTIMIZATION:false}
+  # DevOps hard delete of a status list is disabled unless explicitly enabled.
+  DEVOPS_STATUSLIST_DELETE: ${FEATURE_DEVOPS_STATUSLIST_DELETE:false}

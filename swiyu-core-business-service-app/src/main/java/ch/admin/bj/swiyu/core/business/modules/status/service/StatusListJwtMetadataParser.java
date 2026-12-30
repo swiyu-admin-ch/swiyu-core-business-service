@@ -2,9 +2,9 @@ package ch.admin.bj.swiyu.core.business.modules.status.service;
 
 import static ch.admin.bj.swiyu.core.business.common.did.DidUtil.parseIdentifierEntryId;
 
+import ch.admin.bj.swiyu.core.business.common.did.DidUtil;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListJwtMetadata;
 import ch.admin.bj.swiyu.core.business.modules.status.exceptions.StatusListValidationFailedException;
-import ch.admin.eid.didresolver.DidKt;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import java.text.ParseException;
@@ -32,9 +32,9 @@ public class StatusListJwtMetadataParser {
         }
         Instant issuedAt = Optional.ofNullable(claims.getIssueTime()).map(Date::toInstant).orElse(null);
         String issuerDid;
-        try (var did = DidKt.getDidFromAbsoluteKid(keyId)) {
-            issuerDid = did.asString();
-        } catch (ch.admin.eid.didresolver.DidResolveException | IllegalArgumentException e) {
+        try {
+            issuerDid = DidUtil.getDidFromKid(keyId);
+        } catch (IllegalArgumentException e) {
             throw new StatusListValidationFailedException("Statuslist VC kid cannot be resolved to an issuer DID.", e);
         }
         UUID issuerIdentifierEntryId;

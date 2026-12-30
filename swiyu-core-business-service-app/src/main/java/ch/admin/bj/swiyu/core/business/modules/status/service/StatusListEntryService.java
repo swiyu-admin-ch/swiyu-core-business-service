@@ -15,6 +15,7 @@ import ch.admin.bj.swiyu.core.business.modules.management.service.BusinessPartne
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryCreationDto;
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryDto;
 import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryLimitsDto;
+import ch.admin.bj.swiyu.core.business.modules.status.api.StatusListEntryMetadataDto;
 import ch.admin.bj.swiyu.core.business.modules.status.config.StatusListsLimitProperties;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntry;
 import ch.admin.bj.swiyu.core.business.modules.status.domain.StatusListEntryRepository;
@@ -29,6 +30,7 @@ import jakarta.validation.constraints.NotNull;
 import java.text.ParseException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +44,21 @@ import org.springframework.transaction.annotation.Transactional;
 @AllArgsConstructor
 @Service
 public class StatusListEntryService {
+
+    private static final String STATUS_LIST_ENTRY_NOT_FOUND_MESSAGE = "No such status list entry id is known.";
+
+    private static final Map<String, String> STATUS_LIST_ENTRY_METADATA_SORT_FIELDS = Map.of(
+        "statusRegistryEntryId",
+        "statusRegistryEntryId",
+        "businessEntityId",
+        "businessEntityId",
+        "uploadCount",
+        "uploadCount",
+        "createdAt",
+        "auditMetadata.createdAt",
+        "lastModifiedAt",
+        "auditMetadata.lastModifiedAt"
+    );
 
     private final StatusListEntryRepository statusListEntryRepository;
     private final StatusListRegistryService statusListRegistryService;
@@ -96,7 +113,7 @@ public class StatusListEntryService {
     public void updateStatusListEntry(UUID businessEntityId, UUID statusRegistryEntryId, String statusListVc) {
         var entry = statusListEntryRepository
             .findByBusinessEntityIdAndStatusRegistryEntryId(businessEntityId, statusRegistryEntryId)
-            .orElseThrow(() -> new ResourceNotFoundException("No such status list entry id is known."));
+            .orElseThrow(() -> new ResourceNotFoundException(STATUS_LIST_ENTRY_NOT_FOUND_MESSAGE));
         var metadata = statusListValidator.validateStatusListVc(entry, statusListVc);
         publish(entry, metadata, statusListVc, businessEntityId);
     }
@@ -105,7 +122,7 @@ public class StatusListEntryService {
     public void updateStatusListEntryV2(UUID businessEntityId, UUID statusRegistryEntryId, String statusListVc) {
         var entry = statusListEntryRepository
             .findByBusinessEntityIdAndStatusRegistryEntryId(businessEntityId, statusRegistryEntryId)
-            .orElseThrow(() -> new ResourceNotFoundException("No such status list entry id is known."));
+            .orElseThrow(() -> new ResourceNotFoundException(STATUS_LIST_ENTRY_NOT_FOUND_MESSAGE));
 
         var metadata = statusListValidator.validateStatusListVcV2(entry, statusListVc);
         publish(entry, metadata, statusListVc, businessEntityId);
@@ -149,10 +166,9 @@ public class StatusListEntryService {
         var rawStatusListVc = statusListRegistryService.findStatusListVc(statusRegistryEntryId);
         if (rawStatusListVc.isEmpty() || rawStatusListVc.get().isBlank()) {
             log.warn(
-                "No status list VC found in status registry for entry '{}', hard deleting the status list entry.",
+                "No status list VC found in status registry for entry '{}', skipping metadata backfill.",
                 statusRegistryEntryId
             );
-            hardDeleteInvalidStatusListEntry(entry, null);
             return false;
         }
         var statusListVc = rawStatusListVc.get();
@@ -165,13 +181,19 @@ public class StatusListEntryService {
             logMetadataBackfillSkipped(statusRegistryEntryId, e.getMessage());
             return false;
         }
-        if (!isIssuerDid(claims)) {
+        var keyId = signedJwt.getHeader().getKeyID();
+        boolean kidIsValidDid;
+        try {
+            kidIsValidDid = DidUtil.isValidDid(DidUtil.getDidFromKid(keyId));
+        } catch (IllegalArgumentException e) {
+            kidIsValidDid = false;
+        }
+        if (!kidIsValidDid) {
             log.warn(
-                "Status list VC issuer '{}' of entry '{}' is not a DID, hard deleting the status list entry.",
-                claims.getClaim("iss"),
+                "Status list VC kid '{}' of entry '{}' is not a valid DID, skipping metadata backfill.",
+                keyId,
                 statusRegistryEntryId
             );
-            hardDeleteInvalidStatusListEntry(entry, statusListVc);
             return false;
         }
         try {
@@ -205,14 +227,6 @@ public class StatusListEntryService {
         );
     }
 
-    private void hardDeleteInvalidStatusListEntry(StatusListEntry entry, String statusListVc) {
-        internalHardDeleteStatusList(entry, statusListVc, auditSupport.getCurrentAuditTrigger());
-    }
-
-    private boolean isIssuerDid(JWTClaimsSet claims) {
-        return DidUtil.isValidDid(claims.getIssuer());
-    }
-
     /**
      * Registry rows first, core rows second: the core entries are the only pointer into the registry DB,
      * so losing them first would orphan the registry data. Separate transaction managers, so the registry
@@ -221,6 +235,51 @@ public class StatusListEntryService {
     @Transactional
     public void hardDeleteByPartnerId(UUID businessEntityId, AuditTrigger trigger) {
         internalHardDeleteByPartnerId(businessEntityId, trigger);
+    }
+
+    @Transactional(readOnly = true)
+    public StatusListEntryMetadataDto getStatusListEntryMetadata(UUID statusRegistryEntryId) {
+        var entry = statusListEntryRepository
+            .findById(statusRegistryEntryId)
+            .orElseThrow(() -> new ResourceNotFoundException(STATUS_LIST_ENTRY_NOT_FOUND_MESSAGE));
+        var registryMetadata = statusListRegistryService.findStatusListMetadata(statusRegistryEntryId).orElse(null);
+        return StatusListEntryMapper.toStatusListEntryMetadataDto(entry, registryMetadata);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<StatusListEntryMetadataDto> getPagedStatusListEntryMetadata(Pageable pageable) {
+        var page = statusListEntryRepository.findAll(
+            PageableUtils.toDbPageableFromUserPageable(
+                StatusListEntry.class,
+                pageable,
+                STATUS_LIST_ENTRY_METADATA_SORT_FIELDS
+            )
+        );
+        var registryMetadata = statusListRegistryService.findStatusListMetadata(
+            page.getContent().stream().map(StatusListEntry::getStatusRegistryEntryId).toList()
+        );
+        return page.map(entry ->
+            StatusListEntryMapper.toStatusListEntryMetadataDto(
+                entry,
+                registryMetadata.get(entry.getStatusRegistryEntryId())
+            )
+        );
+    }
+
+    /**
+     * Permanently deletes one status list entry (its stored metadata in core and the status list registry
+     * entry) regardless of whether the status list was ever uploaded. Idempotent: an entry that no longer
+     * exists counts as already deleted.
+     */
+    @Transactional
+    public void hardDeleteStatusListEntry(UUID statusRegistryEntryId) {
+        var entry = statusListEntryRepository.findById(statusRegistryEntryId);
+        if (entry.isEmpty()) {
+            log.info("Status list entry '{}' does not exist (anymore), nothing to delete", statusRegistryEntryId);
+            return;
+        }
+        log.info("Hard deleting status list entry '{}'", statusRegistryEntryId);
+        internalHardDeleteStatusList(entry.get(), auditSupport.getCurrentAuditTrigger());
     }
 
     /**
@@ -325,12 +384,8 @@ public class StatusListEntryService {
     }
 
     private void internalHardDeleteStatusList(StatusListEntry toDelete, AuditTrigger trigger) {
-        internalHardDeleteStatusList(toDelete, statusListVcOf(toDelete), trigger);
-    }
-
-    private void internalHardDeleteStatusList(StatusListEntry toDelete, String statusListVc, AuditTrigger trigger) {
         log.info("Hard deleting {} status list entry.", toDelete.getStatusRegistryEntryId());
-        auditDeleted(toDelete, toDelete.getBusinessEntityId(), statusListVc, trigger);
+        auditDeleted(toDelete, toDelete.getBusinessEntityId(), statusListVcOf(toDelete), trigger);
         statusListRegistryService.hardDelete(List.of(toDelete.getStatusRegistryEntryId()));
         statusListEntryRepository.delete(toDelete);
     }
